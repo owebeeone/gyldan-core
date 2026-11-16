@@ -21,6 +21,10 @@ either.
   outside gyldan, `taut`, for the schema of its records (CORE-75).
 - **Used by:** gyldan-engine, gyldan-memory, gyldan-shared and gyldan-python.
   See [the repository map](../../dev-docs/repo-map.md).
+- **Meaning of conditions:**
+  [gyldan-query](../../gyldan-query/dev-docs/REQUIREMENTS.md) defines what a
+  condition means (QRY-10 to QRY-15); core defines the condition as an
+  interface type and does not depend on gyldan-query.
 - **Rules for the code:**
   [C++ coding standards](../../dev-docs/CPP_CODING_STANDARDS.md).
 
@@ -371,7 +375,8 @@ either.
   condition holds. A condition is a tree of all-of, any-of and negation over
   leaves. A leaf names a property, says which of its values it looks at (the
   single value, any entry, or one entry), and applies one test: equals, one
-  of several, in a range, or exists.
+  of several, in a range, or exists. What a condition means is defined by
+  [gyldan-query](../../gyldan-query/dev-docs/REQUIREMENTS.md) (QRY-10 to QRY-15).
 - **CORE-42.** A query reads through the handle as any other read does. It
   is a view, with a version of its own (CORE-131).
 - **CORE-122.** A listing and a query yield results carrying each instance's
@@ -397,21 +402,18 @@ either.
   object/handle identity policy rather than requiring a new public handle
   or rebinding an existing object on each query. The provider performs all
   matching; consumers may wrap results but do not filter them themselves.
-- **CORE-43.** In a condition, numbers compare by value across 64-bit
-  integers, floats and integers of any size: 5 equals 5.0. The comparison is
-  exact, with no rounding. Every other value equals another only when both
-  type and content match.
-- **CORE-44.** Every test except "exists" is false where there is no value. A
-  negation is the complement within the instances of the concept that the
-  handle can see, so a negated "equals" holds for an instance with no value.
-  A definition's default does not stand in for a value that is not there
-  (CORE-8): an "equals" on the default's value is false for such an instance.
-- **CORE-45.** An all-of with no parts holds for every instance. An any-of
-  with no parts holds for none.
-- **CORE-46.** A range compares values of one type: text by code point,
-  booleans with false before true, numbers by value (CORE-43). A bound that
-  is left out is no bound. A null, a reference and a value of another type
-  are outside every range.
+- **CORE-43.** Moved to
+  [gyldan-query](../../gyldan-query/dev-docs/REQUIREMENTS.md) as QRY-10:
+  numbers compare by value.
+- **CORE-44.** Moved to
+  [gyldan-query](../../gyldan-query/dev-docs/REQUIREMENTS.md) as QRY-11:
+  no value, negation and defaults.
+- **CORE-45.** Moved to
+  [gyldan-query](../../gyldan-query/dev-docs/REQUIREMENTS.md) as QRY-12:
+  empty all-of and any-of.
+- **CORE-46.** Moved to
+  [gyldan-query](../../gyldan-query/dev-docs/REQUIREMENTS.md) as QRY-13:
+  ranges.
 - **CORE-47.** A query is refused as a whole with a value error, before any
   instance is read, if any leaf anywhere in the tree names a property the
   queried concept neither defines nor inherits, gives a value the property's
@@ -979,11 +981,13 @@ The conformance suite covers at least:
   refusal.
 - History: each of CORE-31 to CORE-37, with each change named by its handle
   (CORE-138).
-- Queries: numbers compared by value (CORE-43); a test where there is no
-  value, and negation (CORE-44); empty all-of and any-of (CORE-45); ranges of
-  each type (CORE-46); each refusal of CORE-47, at any depth of the tree; a
-  cursor read after a later commit (CORE-48); an "equals" on a default's
-  value where there is no value (CORE-44).
+- Queries, run through a handle so that every provider is checked: numbers
+  compared by value (QRY-10 of gyldan-query); a test where there is no value,
+  negation, and an "equals" on a default's value where there is no value
+  (QRY-11); empty all-of and any-of (QRY-12); ranges of each type (QRY-13);
+  each refusal of CORE-47, at any depth of the tree; a cursor read after a
+  later commit (CORE-48). gyldan-query tests the meaning itself; these
+  conformance tests check that a provider's queries keep it.
 - Values and keys through a handle: the order of listed keys (CORE-54); a
   list shortened (CORE-57); an empty property name (CORE-58); a removal
   (CORE-59); a read with no value, and one of an instance not seen (CORE-9);

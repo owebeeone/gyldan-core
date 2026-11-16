@@ -43,7 +43,7 @@ umbrella header containing includes rather than implementation:
 | `identities.h`, `numbers.h` | Unit/transaction identities, change numbers, typed positions, read-version tokens; no stored pointer forms. |
 | `value.h`, `key.h` | Owning logical variants, normalization, equality, ordering and checked extraction. |
 | `definition.h`, `builtins.h` | Property-definition values and the finite bootstrap manifest. |
-| `condition.h` | Immutable query expression values and exact comparison helpers. |
+| `condition.h` | Immutable condition tree values (CORE-41, CORE-120). Their meaning and exact numeric comparison are gyldan-query's (QRY-10 to QRY-15). |
 | `errors.h` | Named error categories/reasons, distinct from byte damage. |
 | `handle.h`, `storage.h`, `cursor.h` | Public values and abstract implementation boundaries. |
 | `records.taut`, generated record headers, `record_codec.h` | One schema owns logical record/commit choice types and deterministic CBOR; core adapters enforce decode limits and named validation errors. |
@@ -88,7 +88,7 @@ bigint 1 remain different values, and rewriting one as another is a change.
 Float value identity compares payload bits, retaining signed zero and every
 NaN payload, so writing a different bit pattern cannot be dropped as an
 unchanged write. Query numeric comparison is a separate operation under
-CORE-43. Core, engine and Python need fixtures that distinguish native value
+QRY-10 of gyldan-query. Core, engine and Python need fixtures that distinguish native value
 preservation from language-level numeric equality.
 
 `Key` has no-key, boolean, integer, real and text forms in precisely that
@@ -363,13 +363,13 @@ Queries evaluate one immutable condition tree over one view. The candidate
 sequence includes instances of descendant concepts and pending creations,
 deduplicated by UUID, with pending creations after committed instances
 (CORE-121). Ordering across layers and the relation to query order remain
-requirement open decision 10; no global cross-handle creation counter is assumed. `single_value`, `entry(key)` and
-`any_entry` distinguish the slot set; `any_entry` succeeds if any live keyed
-entry satisfies its test. Empty `all_of` is true; empty `any_of` is false;
-negation complements the complete child result. An absent value fails exists,
-equals, membership and range; explicit null exists. Queries use stored values,
-not implicit defaults. First-build implementation is a scan; indexes are
-deferred without changing this meaning.
+requirement open decision 10; no global cross-handle creation counter is assumed.
+What the tree means (looks, empty `all_of` and `any_of`, negation, absent
+values, numbers by value and ranges) is defined and designed in
+[gyldan-query](../../gyldan-query/dev-docs/DESIGN.md) (QRY-10 to QRY-15). The engine evaluates
+it with gyldan-query: by a scan in the first build, and through an index when
+it has one, which changes the cost and never the answer (QRY-20). Explicit
+null exists, and queries use stored values, not implicit defaults (QRY-11).
 
 The revised Python query builder lowers to this existing algebra, without a
 Python predicate callback or object-layer filtering:
@@ -406,14 +406,10 @@ Python objects retain their original ObjectHandle identity and subsequent-read
 semantics rather than being permanently rebound by iteration.
 `first()` consumes at most the first result but uses exactly this path.
 
-CORE-43 requires numeric query comparisons across int, bigint and real
-mathematically, without converting a large integer to
-double. Decompose a real into sign, integer significand and power-of-two scale
-and compare exactly; numeric 5 matches real 5.0 but adjacent integers beyond
-binary64 precision stay distinct. Boolean is not numeric. NaN is unequal to
-every query operand and outside ordered ranges. Cross-family ordered ranges
-are invalid; membership/equality use logical family rules. This differs
-deliberately from Value identity and is fixed by shared conformance vectors.
+Numeric query comparison across int, bigint and real, exact and without
+rounding (QRY-10), is gyldan-query's, as are the rules for NaN, booleans and
+ranges of one type (QRY-13). It differs deliberately from Value identity
+(below), and core's conformance vectors check that every provider keeps it.
 
 History uses the required `LayerChange { handle UUID, ChangeNumber }` and
 complete `Version` values (CORE-30 through CORE-37, CORE-138). `last_change`
@@ -598,7 +594,7 @@ helpers or use the production record application algorithm.
 | CORE-23 | Lifecycle | Close blocks all writes but retains fixed and historical reads; storage close is tested separately by wrapper. |
 | CORE-30 | History/view coordinates | Earlier state, previous and last touch, and selected-property histories agree with a small model; no cross-unit scalar comparison. |
 | CORE-40 | Query candidates | Descendant concepts, deduplication, creation order and pending creations; condition-free Python query uses the same listing. |
-| CORE-41, CORE-42 | Query expression semantics | Every leaf/look/boolean operator against a pinned view; exact numeric edge cases and absence/default distinctions; PY-37 through PY-41 lowering/flush/start-view semantics. |
+| CORE-41, CORE-42 | Query expression and view | Every leaf/look/boolean operator against a pinned view, keeping gyldan-query's meaning (QRY-10 to QRY-15); PY-37 through PY-41 lowering/flush/start-view semantics. |
 | CORE-50 | Values/keys | Variant distinctions including number integer/real/bigint and positional/boolean keys. |
 | CORE-51, CORE-52 | Keys | Small/large representation boundary yields one integer key; both zero signs share one real key; NaN refused. |
 | CORE-53 | Errors | Every invalid operation has category+reason; absence path avoids exception construction. |
@@ -612,7 +608,7 @@ helpers or use the production record application algorithm.
 | CORE-14, CORE-15, CORE-16, CORE-17, CORE-18, CORE-139 | Transactions, guards, external numbering | Concurrent handles transact independently; each transaction pins its base; invalid state/read-only/fork calls refuse by name; numeric conversion is explicit. |
 | CORE-24, CORE-25, CORE-26, CORE-28, CORE-29 | Root naming, child modes and identity | First root request names it; repeat wrong name refuses; labels/UUIDs reopen; overlay and COW visibility, copied-instance distinction and handle equality agree. |
 | CORE-31, CORE-32, CORE-33, CORE-34, CORE-35, CORE-36, CORE-37 | History and fixed views | Exact ancestry/version validation, precreation absence, uncommitted-instance last-change refusal and within-layer ordered unique effects; cross-layer order remains explicitly conditional. |
-| CORE-43, CORE-44, CORE-45, CORE-46, CORE-47, CORE-48, CORE-49, CORE-120, CORE-121, CORE-122 | Conditions and cursor capture | Exact numeric comparison; absent/default distinctions; empty conjunction/disjunction; valid ranges; reject invalid nested leaves before scanning; immutable result membership; pending instances last; inspectable value AST and UUID results. |
+| CORE-47, CORE-48, CORE-49, CORE-120, CORE-121, CORE-122 | Conditions and cursor capture | Reject invalid nested leaves before scanning; immutable result membership; pending instances last; inspectable value AST and UUID results. Conformance runs of QRY-10 to QRY-13 (moved from CORE-43 to CORE-46) through a handle: exact numbers, absent/default distinctions, empty conjunction/disjunction, valid ranges. |
 | CORE-54, CORE-55, CORE-56, CORE-57, CORE-58, CORE-59 | Keys, lists and value identity | Required key order and position/integer identity, exact typed values, no stored list length, history by position, empty-name and missing-removal errors. |
 | CORE-64, CORE-65, CORE-66, CORE-67, CORE-68, CORE-69, CORE-74, CORE-75, CORE-76, CORE-77, CORE-78 | Logical records and generated codec | Required lifecycle fields/list ancestry, unnumbered lifecycle, merge without begin, UUID identity, accepted-call records, exact damage reasons, schema-owned canonical CBOR, external format version, MSF bigint, bootstrap sequence and no-change rollback. |
 | CORE-72 | Reopen conformance | Same visible values, definitions, queries, history and named refusals after reopen; backend factories supply fresh/existing instances. |
