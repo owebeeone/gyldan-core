@@ -17,7 +17,10 @@ This repository defines the C++ database model, its abstract caller interface,
 the logical records that reproduce it, and tests that all implementations must
 pass. Its production dependencies are **gyldan-base** for UUIDs, bytes, typed
 quantities, byte-order operations and `Damaged`, and **gyldan-bigint** for
-arbitrary signed integers. It has no store, engine, filesystem, journal framing,
+arbitrary signed integers. The external `taut` tool defines and generates the
+record schema/types and deterministic CBOR codec required by CORE-75. Its
+minimal generated build integration must be verified before implementation
+relies on any undeclared runtime support. Core has no store, engine, filesystem, journal framing,
 Python, YIDL or platform dependency.
 
 An implementation agent may add headers, unit tests, conformance headers,
@@ -43,7 +46,7 @@ umbrella header containing includes rather than implementation:
 | `condition.h` | Immutable query expression values and exact comparison helpers. |
 | `errors.h` | Named error categories/reasons, distinct from byte damage. |
 | `handle.h`, `storage.h`, `cursor.h` | Public values and abstract implementation boundaries. |
-| `record.h`, `record_codec.h` | Logical record variants and bounded hand-written encoding/decoding. |
+| `records.taut`, generated record headers, `record_codec.h` | One schema owns logical record/commit choice types and deterministic CBOR; core adapters enforce decode limits and named validation errors. |
 | `conformance/` | Reusable model tests parameterized by a factory/world. |
 
 The settled handle-as-value choice supersedes the requirements' illustrative
@@ -74,35 +77,36 @@ UUID are structurally different. Schema validation can reject a reference
 whose target does not exist; the codec still represents its exact value.
 `UNKNOWN` is a declaration accepting any concrete value, never a stored value
 variant. `PropertyType::number` admits integer and real; bigint has its own
-declaration and value arm. Text is well-formed UTF-8 with no normalization;
-embedded NUL is valid and length-delimited.
+declaration and value arm. Native text preserves arbitrary bytes, including
+embedded NUL, and float values preserve every bit (ENG-114). No Value
+constructor silently normalizes text or NaN payloads. Unicode conversion at
+the Python boundary and code-point ordering for non-UTF-8 native text need an
+explicit shared policy; valid Unicode text is never silently normalized.
 
 Value identity compares variant then payload. Thus integer 1, real 1.0 and
 bigint 1 remain different values, and rewriting one as another is a change.
-**Proposed float-value rule:** preserve signed zero, canonicalize every NaN to
-one quiet-NaN payload at construction, and compare canonical payload bits for
-identity. This gives reflexive value equality/hash and deterministic no-op
-tests, while retaining ordinary infinities. Query numeric comparison, below,
-is a separate operation. Core and Python must share these fixtures.
+Float value identity compares payload bits, retaining signed zero and every
+NaN payload, so writing a different bit pattern cannot be dropped as an
+unchanged write. Query numeric comparison is a separate operation under
+CORE-43. Core, engine and Python need fixtures that distinguish native value
+preservation from language-level numeric equality.
 
-`Key` is a tagged value: no key, position, arbitrary integer, text, boolean or
-real. All integer keys use one logical signed magnitude, regardless of width;
-an optimized small representation cannot change equality, hashing or bytes.
-Position 1, integer 1, boolean true, real 1.0 and text "1" are five distinct
-keys. A real key rejects NaN and canonicalizes both zeros to positive zero.
-Infinities are accepted and ordered. The proposed inter-kind order follows
-the declared core Key arm order; within a kind use numeric order, UTF-8 byte
-order, or false before true. Engine may use a different physical type-tag order
-provided it preserves required within-kind scans and exposes this core order
-where an API promises it.
+`Key` has no-key, boolean, integer, real and text forms in precisely that
+order (CORE-51/54/56). A position and an arbitrary-size integer are the same
+integer kind: position 1 and integer 1 name the same entry, while boolean
+true, real 1.0 and text "1" remain distinct. Small-integer optimization cannot
+change equality, hashing or bytes. Real keys reject NaN, normalize negative
+zero to zero and admit infinities. Within kinds, use numeric order, false
+before true and text code-point order. Public key inspection returns a large
+integer when its content does not fit the small form.
 
-Public `Key` is unrelated to the ordered encoder's primitive kind enumeration.
-Engine owns the adaptation to that dependency-free encoder, including reversing
-bigint's least-significant-first magnitude export for a most-significant-first
-input. To encode a complete model value, engine uses a semantic variant tag
-and payload tuple. A reference has an explicit presence subtag; a null reference
-must not collapse into explicit null or nil UUID. Core's record codec never
-stores those derived ordered-key bytes.
+Engine passes bigint's canonical least-significant-first interchange magnitude
+directly to key encoding (BIGINT-8, KEY-2), adapting only the named sign type.
+Callers do not reverse these bytes. Core record/storage encoding instead uses
+BIGINT-13's most-significant-first storage boundary. Physical ordered-key bytes
+are derived data and never appear in logical journal records (CORE-63).
+A reference retains its explicit optional target; null-reference, explicit
+null and a UUID value cannot collapse into the same model arm.
 
 ### Definitions and bootstrap
 
@@ -110,7 +114,7 @@ stores those derived ordered-key bytes.
 name, property type, required flag, optional default and optional target
 concept. The reference target field has meaning only for reference types.
 `own_property_definitions` returns local attachments; `all_property_definitions`
-resolves inherited attachments in one read view. **Proposed inheritance rule:**
+resolves inherited attachments in one read view. Under CORE-80 through CORE-84,
 reaching the same definition UUID through several paths yields it once; two
 different definition UUIDs under one name are a conflict, even if an own
 attachment tries to replace an inherited one. Cycles in concept ancestry are
@@ -121,24 +125,26 @@ Core owns a finite versioned bootstrap manifest: the `concept` and `property`
 concepts, their fixed UUIDs, and definitions for `name`, `properties`,
 `property_type`, `required`, `default`, `extends` and `target_concept`.
 `properties` maps property-name keys to definition references; `extends` names
-parent concepts. The attachment name must agree with the definition's `name`.
+parent concepts. The proposed resolution of requirement open decision 2 is to require the
+attachment key to agree with the definition's `name`; this is not yet a settled
+validation rule.
 The model has no special create-concept opcode: bootstrap and ordinary concepts
 are created by the same logical create/set operations. Bootstrap application
 has a narrowly scoped validation mode for the mutually referring initial
 concepts, then validates the complete graph before it becomes visible.
 
-The fixed UUID byte table and complete manifest are a core-owned implementation
-fixture to freeze before engine/Python fixtures are generated. The manifest provides
-named lookup by builtin symbol. Python's reserved `__concept__` and
-`__property__` identifiers map exactly to these two UUIDs; ordinary text UUIDs
-round-trip canonically. No other arbitrary text ID is accepted as a UUID.
+The fixed UUIDs and complete bootstrap values are already specified by
+CORE-92/93 and the requirements' builtin tables. Export those exact fixtures
+for engine and Python tests; do not choose another namespace or regenerate
+identities from a different naming convention. Python uses the required text
+UUID identities; no additional reserved alias mechanism is assumed.
 
-Generator-specific metadata (`python_name`, `shape`, `element_type`,
-`value_type`) belongs to the Python facade's ordinary schema extension, not
-core's evaluator. Python and core-py must coordinate installation of that
-extension before generation of builtin wrapper classes; no generator dependency
-is introduced here. The manifest/version boundary leaves this extension
-explicit rather than relying on unrecorded Python setup.
+The bootstrap also includes `python_name`, `shape`, `element_type` and
+`value_type` exactly as listed in CORE-93. The database stores these ordinary
+metadata values but does not evaluate generator semantics. Python consumes
+them without installing a second conflicting builtin extension. This adds no
+generator dependency to the core runtime. Bootstrap change numbering remains
+requirement open decision 5; fixtures must not silently choose that policy.
 
 ## Handles, views and transaction state
 
@@ -147,22 +153,32 @@ explicit rather than relying on unrecorded Python setup.
 Each independently written handle is a unit with a stable UUID and its own
 increasing change sequence. A change number is meaningful only with its unit;
 numbers from different units are never compared to invent a global history.
-Root names are lookup aliases, not unit identity. The proposed common factory
-contract creates a root named `main` with the database; an optional explicit
-root-name argument belongs to the factory, with spelling still provisional.
-`Storage::get_handle(name)` only looks up an existing root and raises a named
-unknown-root error when absent, including on read-only storage. It performs no
-hidden creation or journal write. A new create-root API is not a prerequisite
-of the first build. The first no-change origin
-has a named representation, separate from incrementable committed numbers.
+The stored logical database UUID groups its handles and files. The root
+handle UUID may equal that database UUID; equality across these two identity
+roles is valid and does not equate runtime instances in copied directories.
+Each handle owns a list of direct parent UUIDs fixed at creation: empty for
+the root, one entry for a first-build child. Validate same-database ownership,
+parent existence and absence of self/indirect ancestry cycles before exposure
+on creation or replay. A first-build reader reports a multi-parent handle as
+unsupported; it never takes just the first parent. No multi-parent creation
+API is introduced. The future feature must define precedence, merge targets
+and ancestry capture; existing concept inheritance is unaffected (CORE-144).
 
-The scalar `version()` reports the handle unit's local change. It cannot
-identify a complete overlay view: a parent can advance while that scalar is
-unchanged. **Proposed addition:** an immutable opaque `ReadVersion` records the
-ordered `(unit UUID, local change)` chain and pinning mode of a read. It contains
-no segment or generation type. The Python boundary exposes an equivalent
-immutable token for definition/cache identity, while its existing integer
-`get_version()` remains local.
+The first root request names and creates the root under CORE-20/24 and
+ENG-81; subsequent requests use that name and refuse another. Physical database
+identity and any precreated files do not imply a model root already named
+`main`. A read-only existing database never creates a missing root as a side
+effect. Core's bootstrap numbering choice remains open; a design cannot
+silently reserve a numbered change for it.
+
+`version()` returns the complete `Version` of CORE-131/135/137: the handle
+UUID and local change for every layer in the captured chain. Python
+`get_version()` returns the equivalent value under PYC-34. A scalar local
+change alone cannot identify an overlay view because a parent can advance
+independently. The direct-parent UUID list describes ancestry, while Version
+describes the states read along it. Neither contains segment/generation types.
+Session-only query tokens additionally distinguish pending transaction
+revisions; they do not turn those revisions into durable historical changes.
 
 `fixed()` is one operation capturing the complete current view. A backend may
 implement it with an optimistic double collect: acquire immutable publication
@@ -188,30 +204,50 @@ it does not expose an open transaction's mutable state to another caller.
 
 Every ordinary live read captures one view at entry. Multi-part reads such as
 `reading`, inherited definitions and a query reuse that view. `InstanceCursor`
-owns its read-view lifetime and yields each UUID once in creation order. A
-cursor opened inside a transaction captures an immutable copy of the current
-pending logical overlay, including schema and creations, over the transaction's
-pinned base view. Later transaction mutations, commit or rollback cannot alter
-that run. **Proposed cursor addition:** `result_view()` returns the same read-only
-handle used for result-instance reads, so the Python wrapper never binds a
-yielded object to a moving live handle. This snapshot does not keep a writer
-transaction open and cannot itself commit. It retains its copied overlay and
-base-view lifetime until released; closing the owning storage session still
-invalidates it by the session contract. Its opaque token includes transaction
-UUID and revision and is not durable/reopenable after that session ends. This
-query snapshot differs from `fixed()`, which captures committed state only.
+owns an immutable matching view and yields each matching instance once;
+query ordering across layers follows the still-open ordering decision rather
+than an invented global creation order. A run inside a transaction captures
+its current pending logical delta, including schema and creations, over the
+transaction's pinned base. Later mutations, commit or rollback cannot change
+the run's membership or captured metadata.
+
+CORE-122/146 require a richer result than a bare UUID. The proposed
+`QueryResult` exposes the instance UUID, actual concept UUID and an owning
+`QueryMetadata` reference. The cursor owns a finite, deduplicated graph of
+concept/definition descriptors: identities, ancestry, property attachments,
+typed definition metadata and the schema references needed to construct
+instances of the actual returned concepts. Recursive relationships use IDs;
+complete metadata is available before a result is exposed. This is logical
+model metadata, with no generated language source and no eager gather of every
+instance property. The provider can reuse descriptors within a run.
+
+Metadata explicitly distinguishes the captured matching view from the schema
+view used for class construction. Python's transaction classes use the starting
+committed schema (PY-98), although matching sees staged values. If an actual
+concept is absent from that class-schema view, report that fact so PY-86 can
+raise its materialization error without another lookup, dropping the match or
+substituting an uncommitted class. Both view identities and descriptors come
+from the provider result; exact accessors remain proposed.
+
+Python wraps results through the original ObjectHandle's canonical object and
+class registries (PY-79/80/81). A query does not create a sibling ObjectHandle
+or permanently rebind an existing object to a new snapshot. Later object reads
+follow the owning handle's established rules. Cursor membership and metadata
+remain captured, with ownership lasting as long as their permitted use; explicit
+session close and fork rules still apply. A session-only pending revision token
+is not a durable historical change number or reopen token.
 
 ### Writers and lifecycle
 
-Interpret CORE-10's database-wide lock wording according to ENG-42 and
-SHR-60..SHR-64: one writer per target unit, with independent units writable
-concurrently. A client session may prohibit nested transactions without taking
-a database-wide lock. Copies of the same handle share the same session's open
+CORE-10/14 require one writer per target handle, with transactions on
+different handles of the same database permitted concurrently. One session
+cannot impose a database-wide single-transaction restriction. Starting a
+second transaction on the same handle is refused. Copies of the same handle share the same session's open
 transaction; a separate fixed view has none. Lock implementation stays outside
 core. A refusal is immediate `WriterBusy` with a reason identifying contention.
 
 The observable states are readable/live, transaction-open, readable/closed,
-fixed/read-only and write-poisoned. Begin requires writable live state. Commit
+fixed/read-only and stale after commit I/O failure. Begin requires writable live state. Commit
 ends a transaction and returns its unit change; a no-op commit returns its
 starting local change and publishes nothing. Rollback discards all visible
 effects and ends the transaction. A failed mutation has no partial model
@@ -219,10 +255,12 @@ effect, so the transaction remains usable unless the backend identifies a
 fatal/unknown outcome. An exception from an invalid call does not pretend a
 transaction was committed or rolled back.
 
-Creating a child, closing a unit and merging require no active caller
-transaction and each run as their own atomic administrative transaction;
-nesting them inside an ordinary transaction is refused by name. Closing an
-already closed unit is an idempotent no-op. Closing a unit is a persistent model event: writes through all values naming
+Root/child creation and close are unnumbered lifecycle transactions. Merge
+is a numbered transaction in the destination parent. CORE-27/107 require the
+stated active-transaction refusals for close and merge. Refusing child creation
+during a parent transaction remains the proposed resolution of open decision 8,
+rather than an additional settled rule. Repeated close is proposed to be idempotent; its exact refusal/no-op behavior
+must match the provider lifecycle contract. Closing a unit is a persistent model event: writes through all values naming
 that closed unit are refused while valid historical reads remain available.
 Closing a Python storage/session is different: its wrapper invalidates all
 handles of that session (PY-9) and may release the underlying storage. It does
@@ -230,12 +268,56 @@ not journal a close-unit record. Handles own their implementation lifetime;
 destroying the final handle/session releases resources through the concrete
 backend. Core does not own file descriptors or a reopen mechanism.
 
-After `CommitOutcomeUnknown`, the whole client storage session is write-poisoned
-until reopened (CORE-13). Existing pinned reads remain valid unless the backend
-separately reports replacement. No rollback or subsequent successful operation
-may turn an unknown outcome into a claimed failure. Concrete implementations
-settle the result by recovery; core has no retry-by-transaction-ID promise in
-the first-build public interface.
+After commit I/O failure or `CommitOutcomeUnknown`, the whole client storage
+session is permanently stale (CORE-13/143). Existing C++ handles and concept
+instances retain readable captured state, including their pending edits and
+previously unread properties, collections, references and schema. Python
+preserves this same provider contract. The raw C++ interface accesses an
+instance by its UUID through a handle; no additional object facade is required
+to provide these semantics.
+
+The engine retains the captured base plus the owned pending delta, rather
+than relying on wrapper caches or unpublished allocation bytes that recovery
+may reuse. Retention ownership is established before durability work can fail.
+Read leases remain valid through recovery or rebuild in a fresh session;
+they are snapshots, not claims about the current or durable database state.
+After required cleanup the assembly releases writable capabilities, retaining
+only the resources needed by those reads. New handle/fixed-view opening,
+in-place reopen, transaction operations and mutations through the failed
+session refuse with the proposed StateError reason `stale_after_io_failure`.
+Fresh opening creates a separate session and never revives old objects.
+Explicit close, destruction and fork rules remain separate. Ordinary non-I/O
+refusal follows its normal rollback contract.
+
+No rollback or subsequent successful operation may turn an unknown outcome
+into a claimed failure. Concrete implementations settle the result by recovery.
+CORE-140 through CORE-142 define a diagnostic
+lookup after reopening the same database instance: the error carries the
+owning handle UUID and transaction UUID, and `Storage::transaction_outcome`
+accepts those two identities. This is one transaction on a branch-like
+handle, recorded in that handle's journal, not a second journal transaction.
+
+CORE-145 also gates current reads and transaction starts on backend readiness.
+A rebuilding candidate has no public current root or final change number.
+The backend exposes it only when complete; unavailable current operations
+return its named refusal. A read that already captured a ready immutable view
+can finish that operation, and retained stale snapshots keep their explicit
+read contract. Core introduces no file lock or filesystem readiness format.
+
+The proposed `TransactionOutcome` has `TransactionStatus` equal to committed,
+not_committed or unknown, plus an optional handle-local change number.
+Committed lifecycle operations without a numbered change return no number.
+No-change transactions are rolled back in the journal and report
+not_committed. Missing or partial evidence is not a proof of non-commit;
+the owning backend must establish the reported result and preserve I/O
+errors. Lookup performs no writes, retries or cross-database search.
+
+A confirmed non-commit leaves the local next change number free. A retry is
+a fresh transaction with a fresh UUID and can take that number only if no
+intervening change on the handle consumed it. If the first attempt actually
+committed, its own UUID continues to identify that outcome. Parent and child
+numbering remain independent. The public contract does not promise automatic
+replay or constant-time historical outcome lookup.
 
 ## Reads, queries, history and merge
 
@@ -245,106 +327,43 @@ An unknown instance remains `KeyError(unknown_instance)`. A raw read does not
 need a current definition: stored data remains inspectable after a definition
 is detached. `get` differs only by raising for an absent slot. `reading` returns
 raw optional value, required and optional default from one state; if the needed
-definition does not exist it raises a named definition error. The Python object
+definition does not exist its metadata is absent while the raw value remains
+readable (ENG-115). The Python object
 layer applies defaults/required policy, so native and reference stores agree
 without silently materializing defaults. Writes validate current definitions.
 
-**Proposed batch seam:** `entries(instance, property)` returns owning
-`KeyValueEntry` values for every live keyed slot in core Key order, all from
-one captured view. It excludes the single-valued no-key slot. Missing entries
-give an empty vector; invalid instance remains an error. This supports a list
-or map attribute's one-read requirement (PY-24) without `keys()` followed by
-one store call per entry. Core-py mirrors this operation; the Python layer
-assembles its generated container from the returned values. Reference-valued
-attributes use the richer compound read below so resolving the actual target
-class does not introduce additional store calls. A record codec or store
-implementation is not exposed by either seam.
+A property read never gathers all properties of an instance (CORE-19).
+`reading` gives the requested stored value and available definition metadata
+from one state; when the property is no longer defined, metadata is absent
+and the raw value remains readable (CORE-7/96 and ENG-115). Unknown instances
+and invalid concept use retain their named errors. `required` and `default`
+are metadata, never automatic store validation/materialization (CORE-8).
 
-### Compound property reads
+### Python boundary integration
 
-**Proposed public operation:**
-`read_property_contents(instance, property, selection, known_schemas)` returns
-one owning `PropertyContents` from one captured read view. Selection is a
-named single-value, one-key or all-keyed-entries case; ordered keyed results
-exclude the single-valued no-key slot. This is a model operation implemented
-by engine and mirrored by core-py, not a hidden evaluator in the native binding.
+Use existing core operations before proposing another public seam.
+`create_instance` already accepts initial values atomically (CORE-91), and
+core-py's definition/attachment helpers map to a fixed small number of
+ordinary model calls. Failed compound creation leaves prior transaction state
+unchanged; it may consume an external UUID-source draw but returns no new ID.
+These operations produce ordinary records, not new schema opcodes.
 
-The envelope contains the complete view token and a read-only result handle,
-the selected raw optional Value or ordered KeyValueEntry sequence, required and
-optional default metadata, a map from each present reference/default target
-UUID to its actual concept UUID, and a `SchemaGraph` for those target concepts.
-Explicit null and null-reference have no target descriptor. An inaccessible
-target is a named reference-target error; it is not silently made null.
-The default remains metadata: returning it does not materialize a stored value.
-The result handle includes any captured transaction overlay by the same rule
-as a query result view.
-
-`SchemaGraph` contains identity-keyed logical concept/definition descriptors,
-their inheritance and property attachments, and ordinary typed metadata slots
-on those schema instances. It follows ancestry and schema/type references
-needed to describe the returned target concepts; it never traverses target
-instances' arbitrary property graphs. Identity references represent cycles,
-so each concept/definition appears once and consumers can bind recursive
-classes in two phases. Descriptors contain data, no generated source,
-generator names, executable expressions or language callbacks. This supplies
-enough same-view metadata to prepare the actual target subclass without a
-second `concept_of`, definition or property read.
-
-Each descriptor carries an opaque `SchemaStamp` identifying its complete
-definition, including affected inherited metadata. `known_schemas` supplies
-stamps for descriptors the caller already holds, associated with the views in
-which they were obtained. The provider validates those stamps against the
-captured view using schema revision/identity metadata and omits unchanged
-descriptors. It returns changed/missing nodes and all graph edges needed to
-join them to verified cached nodes. Thus an attribute read does not reread
-unchanged definitions (PY-23); the first reference to a new target class
-returns its needed schema closure once. With an empty cache the envelope is
-self-contained. Maintaining schema revision metadata is engine's derived
-state responsibility; it is not new journal data or core-py store logic.
-
-The basic raw `try_get`, `reading` and `entries` calls remain useful for
-callers that do not need resolved reference classes. The object facade uses
-this compound operation whenever its getter would otherwise need several
-calls. PY-24's one-call path applies to scalar, reference, list and map
-attributes; a separate default fallback may use the permitted second call.
-
-### Atomic compound mutations
-
-**Proposed public operations:**
-`create_instance_with_values(concept, name, ordered_assignments)`,
-`define_property(concept, definition_spec)` and
-`attach_property(concept, definition)` execute within the caller's existing
-transaction. An assignment contains property name, tagged key and typed value.
-`definition_spec` contains the model's name/type/required/default/target fields
-and optional ordinary metadata assignments; it contains no generator vocabulary.
-The first two operations return the created UUID; attach returns a named
-attached/already-attached result. None commits the transaction.
-
-Each operation opens a private staging savepoint, assembles and validates the
-prospective complete instance/definition graph, and merges its delta into the
-caller's pending state only on success. Define-property creates the property
-instance and its concept attachment together; attach validates the attachment
-name and inheritance conflicts. Validation considers the final combination of
-type/default/metadata, rather than exposing transient per-field combinations.
-Allocation, validation or ID-source failure leaves all prior staged writes,
-records and caller-visible IDs unchanged and the transaction usable. The
-engine may consume an external UUID-source draw that cannot be rolled back;
-an unpublished reservation is discarded and no UUID is returned on failure.
-Do validation possible without a new identity before drawing it. This promises
-model atomicity, not restoration of an external entropy stream.
-
-Internally these operations produce ordinary create/set records in explicit
-order, using the same validation/application path as scalar operations. They
-introduce no record kind and no new schema mechanism. `ConceptBuilder.build`,
-`define_property` and `use_property` therefore cross the native interface once
-each (PY-3), rather than looping over an unbounded number of Python-to-native
-scalar calls. Provider implementation still performs work proportional to the
-supplied assignments. Successful-build reuse is refused by the builder, while
-a failed build can be corrected and retried.
+The object layer's required query and keyed-property capabilities need the
+provider calls listed in core-py's additions; exact new signatures must be
+coordinated at that boundary. A bulk `entries` call or combined scalar value/schema read remains a
+separate proposal. Query/list result metadata is now required by CORE-146;
+that requirement does not automatically expand scalar getter APIs. Before adopting it, demonstrate that the supported
+operations cannot meet PY-23/24 and same-view semantics. Cold reference-class
+resolution and cache-version validation are explicit feasibility checks:
+a value/default read alone carries neither a target's complete schema nor
+its captured Version. No design may claim the required call count is met
+without accounting for those additional reads.
 
 Queries evaluate one immutable condition tree over one view. The candidate
 sequence includes instances of descendant concepts and pending creations,
-deduplicated by UUID in creation order. `single_value`, `entry(key)` and
+deduplicated by UUID, with pending creations after committed instances
+(CORE-121). Ordering across layers and the relation to query order remain
+requirement open decision 10; no global cross-handle creation counter is assumed. `single_value`, `entry(key)` and
 `any_entry` distinguish the slot set; `any_entry` succeeds if any live keyed
 entry satisfies its test. Empty `all_of` is true; empty `any_of` is false;
 negation complements the complete child result. An absent value fails exists,
@@ -369,7 +388,8 @@ Python predicate callback or object-layer filtering:
 A reference range is invalid. Python validates property names, operand types,
 reference ranges, generated-class identity and view provenance while building
 the tree, using the class's captured schema metadata and no store reads
-(PY-38). Core's immutable condition constructors validate structural shape;
+(PY-38). Core's immutable condition constructors validate structural shape, including
+CORE-49's immediate ValueError for entry(Key::none());
 engine additionally checks schema-dependent validity when executing a tree
 received directly through C++ or decoded from another caller. Neither layer
 silently widens an invalid type. These checks serve different callers and do
@@ -381,11 +401,13 @@ Only at run start does it call core `find`; a condition-free query calls
 layer first flushes its pending object edits through ordinary mutation calls,
 then starts the store query (PY-40). A failed flush starts no query. The core
 cursor captures the now-current transaction revision, so conditions, result
-membership and subsequently read result attributes all see the same state.
+membership and result metadata see that run's captured state. Returned
+Python objects retain their original ObjectHandle identity and subsequent-read
+semantics rather than being permanently rebound by iteration.
 `first()` consumes at most the first result but uses exactly this path.
 
-**Proposed comparison semantics:** numeric query comparisons may compare int,
-bigint and finite real mathematically, without converting a large integer to
+CORE-43 requires numeric query comparisons across int, bigint and real
+mathematically, without converting a large integer to
 double. Decompose a real into sign, integer significand and power-of-two scale
 and compare exactly; numeric 5 matches real 5.0 but adjacent integers beyond
 binary64 precision stay distinct. Boolean is not numeric. NaN is unequal to
@@ -393,39 +415,59 @@ every query operand and outside ordered ranges. Cross-family ordered ranges
 are invalid; membership/equality use logical family rules. This differs
 deliberately from Value identity and is fixed by shared conformance vectors.
 
-History results are unit-local changes through the selected handle's recorded
-views; they are not sorted by bare counters from independent units. The
-implementation records parent read versions with each local change, so
-`at`, last-change, previous-change and property histories reproduce the same
-view after replay. **Proposed revision of the illustrative history signatures:**
-`HistoryPosition { unit UUID, ChangeNumber change }` is the canonical identity
-of an event. Last-change and previous-change return an optional position;
-property history returns `HistoryEntry { position, ReadVersion view }` values.
-The view records the event's originating unit and ancestor cut; reopening it
-produces that event view, not a fabricated child-local version. Last-change
-prefers the nearest unit's most recent visible touch and falls back to its
-ancestors when that unit has none. Listing uses ancestor-first order, then
-ascending local change within each unit, deduplicating equal positions. This
-is deterministic ancestry order, not global chronological order. A history
-iterator can traverse the reverse of this order. A proposed view-taking
-operation (`at_view` spelling provisional) reopens a complete token; it verifies
-storage identity and reachability rather than accepting a forged foreign view.
-Scalar `at(ChangeNumber)` remains explicitly limited to the target unit.
+History uses the required `LayerChange { handle UUID, ChangeNumber }` and
+complete `Version` values (CORE-30 through CORE-37, CORE-138). `last_change`
+returns the named change; `change_before` may return no earlier change. Asking
+for a still-uncommitted new instance's last change is a key error, not a
+fabricated number. Fixed views exclude later history, and scalar `at` refers
+only to the target handle's own layer. Reject an absent local change, an
+incorrect ancestry list or a nonexistent ancestor change (CORE-31/33).
+A fixed handle cannot advance beyond its captured local change.
+
+The model does not compare raw change numbers across handles. Requirement
+open decision 1 must choose the ordering of ancestor and child history, and
+open decision 11 must resolve validation of arbitrary Version combinations
+against CORE-135's base constraint. A layer-qualified history representation
+supports either permitted ordering without introducing a global chronology.
+Keep test vectors for settled within-layer ordering separate from the
+conditional cross-layer cases; do not present one optional ordering as fact.
 
 A merge is one parent transaction while the backend holds child and parent
 locks in a stable UUID order. It captures both complete read views. Full merge
 includes child additions, updates and tombstones; selected merge includes the
 named slots and the identity/schema/reference dependencies needed to represent
-them. Validate the resolved destination graph before publication. A merge may
+them. The proposed resolution of merge validation/schema-carry open decisions
+is to validate the resolved destination graph before publication; exact policy
+remains with core requirements decisions 3 and 4. A merge may
 create an instance under the same UUID in the parent when only the child could
 see it; it must not treat every merge as property sets. **Proposed conflict
 policy:** selected child state overwrites the corresponding parent state;
 missing/incompatible dependencies fail the whole merge rather than partially
-copying. Core's final payload contains the explicit resolved creates/sets/
+copying. CORE-105 distinguishes required materialization: an owner created
+for selected values receives only those selected properties; required concepts,
+definitions and referenced instances receive every property the child wrote.
+A selected absent value creates no instance. Core's final payload contains the explicit resolved creates/sets/
 removes and parent creation order. Replay never rereads a now-changed child to
-decide effects. A merge with no effects obeys the no-op commit rule. A closed
-child is still readable and may be the source of a merge; the destination
-parent must remain writable. The merge does not reopen or write the child.
+decide effects. A merge with no effects obeys the no-op commit rule. CORE-107 refuses a merge from a closed child, into a closed parent, from
+a root/fixed handle, or while either participating handle has an open
+transaction. Readability of a closed child does not grant merge permission.
+
+### Store properties and operation guards
+
+Store properties are definition-free values local to one handle, with the same
+key forms and per-slot history as instance values (CORE-110 through CORE-113).
+They neither inherit nor merge. A transaction containing only a store-property
+change still takes a local change number. Reading before the first write
+raises KeyError (CORE-111), and a fixed view retains its historical value.
+
+A read-only database refuses changes before acquiring a writer lock (CORE-18).
+Fixed/closed handles refuse the operations specified in CORE-27/32. Copies of
+a handle share state; explicit wrapper session close is a separate event.
+The concrete owner checks process identity before every call through a storage,
+handle or transaction; a post-fork child refuses all such access, including
+reads, until a separate open (CORE-139). Core owns the semantic refusal and
+conformance cases, not OS process detection. Concurrent-call guarantees beyond
+required fixed-view reads remain requirement open decision 7.
 
 ## Logical records and deterministic bytes
 
@@ -433,47 +475,55 @@ Core serializes logical model records; journal owns framing, checksums, file
 identity and durable append. The codec must not depend on journal limits or
 carry file offsets, encoded keys, segment locations or allocation choices.
 
-Every record is self-describing: **proposed v1 layout** is one kind byte, one
-big-endian 16-bit model format version, then fields in the fixed order below.
-Kinds are explicitly numbered 1 through 9 in table order; commit body uses
-kind 10. Unknown kinds/versions are refused, never interpreted as the closest
-known kind. Freeze this schema with golden vectors before engine integration.
+CORE-75 requires one `taut` schema for records and commits, with generated
+C++ types and deterministic CBOR bytes. CORE-62 stores the encoding version
+once beside the record stream; individual records do not repeat it. Choice
+arms identify record, value and key kinds without an independent ad hoc type
+tag. Schema generation and encoding remain core-owned; Python never uses
+the schema directly. The generated path must be exercised with the supported
+external tool before freezing bindings or proposing dependency changes.
 
-| Kind | Ordered logical fields after kind/version |
+| Schema choice | Required logical content |
 | --- | --- |
-| root | transaction UUID, root unit UUID, root lookup name, bootstrap-manifest version |
-| child | transaction UUID, parent unit UUID, child unit UUID, mode, captured parent read-version |
-| close | transaction UUID, unit UUID |
-| begin | transaction UUID, unit UUID, complete transaction-start read-version |
-| create | transaction UUID, operation ordinal, instance UUID, concept UUID, name |
-| set | transaction UUID, operation ordinal, instance UUID, property name, Key, Value |
-| remove | transaction UUID, operation ordinal, instance UUID, property name, Key |
-| set_store | transaction UUID, operation ordinal, property name, Key, Value |
-| merge | transaction UUID, source child UUID, source read-version, destination read-version, all/selection discriminator and ordered selection |
-| commit | transaction UUID, target unit UUID, prior/new local change, complete ancestor read-version, record count, effective-operation ordinals, dropped-operation ordinals, ordered newly visible instance UUIDs |
+| root | Root handle UUID, empty direct-parent list and name. |
+| child | Direct-parent UUID list (one entry), child UUID, mode and parent creation Version. |
+| close | Handle UUID. |
+| begin | Handle UUID and complete transaction-start Version. |
+| create | Instance UUID and concept UUID. |
+| set | Instance UUID, property name, key and value. |
+| remove | Instance UUID, property name and key. |
+| set_store | Property name, key and value. |
+| merge | Source and destination handles, child Version and destination Version, followed by the resolved ordinary effect records. |
+| commit | Optional handle-local change number, position of an unnumbered lifecycle operation among numbered changes (CORE-65), and every CORE-61 replay decision, including ineffective writes. |
 
-Root/child/close operations have explicit logical completion and atomicity as
-their own transactions; bootstrap records are deterministic ordinary operations
-associated with root creation. A merge's ordinary resolved effect records follow
-its metadata record in the parent transaction. Commit body's lists partition
-mutation ordinals exactly; duplicate, missing or out-of-range ordinals are
-damaged input. A transaction restored to its starting values records the exact
-no-op decision rather than making replay compare values again. No-op ordinary
-transactions have no published commit body. Model-level creation order is
-explicit and validated against effective create records. A UUID source is
-used only while building records; replay consumes recorded identities.
+The transaction identity is assigned once and passed to the journal boundary
+as required by CORE-74; this logical table does not duplicate framing fields
+inside every record. Root, child and close commit without consuming a change
+number. Their commit metadata still records where each falls among the
+numbered changes; child creation records its parent creation Version.
+Bootstrap is a separate ordinary transaction after the root record.
+A merge has no begin record. Record accepted mutation calls as they occur
+(CORE-68); later rollback leaves those records unapplied. A no-change
+transaction ends as journal rollback and returns the unchanged local number.
+Commit metadata supplies the final no-op decisions so replay does not compare
+values to choose effects. Replay consumes recorded UUIDs and complete Versions
+rather than drawing new identities or re-reading current parent state.
 
-Primitive rules are fixed-width big-endian for integers/float bits, raw 16 UUID
-bytes, U64 lengths/counts followed by exact contents, UTF-8 text, and canonical
-0/1 for booleans/optional presence. A key/value starts with its own fixed variant
-tag. Bigint is sign plus its canonical BIGINT-8 least-significant-first byte
-magnitude (zero has empty magnitude and positive sign); the magnitude is an
-opaque byte payload, while its numeric length and every fixed-width numeric
-field are big-endian. Decode rejects negative zero, redundant magnitude
-zeros, invalid key NaN, invalid enums, duplicate logical identities where a
-record requires uniqueness, invalid UTF-8 and trailing bytes. NaN Value payloads
-must match the canonical representation. Tags do not rely on C++ enum ordinal
-layout or compiler object representation.
+Schema choice arms preserve integer/float/bigint, boolean, explicit null and
+reference distinctions (CORE-76). A null reference is the reference arm without
+a target. The schema must preserve arbitrary native text bytes and float
+payload bits under ENG-114. A proposed supported-tool fixture uses byte-string
+payloads inside logical text and float-bit choice arms, retaining deterministic
+CBOR without irreversible normalization. This route needs a taut generation
+and golden-vector check before its exact schema is fixed.
+Bigint magnitude uses `stored_magnitude()` and
+`from_stored_magnitude()` from BIGINT-13: most-significant byte first, empty
+nonnegative zero and no redundant leading bytes. Core validates the incoming
+canonical form before calling a normalizing factory, so padding or negative
+zero cannot be silently accepted as canonical. UUIDs, lengths and logical
+payloads use the schema's deterministic CBOR representation, not a second
+fixed-width record format. Exact schema tags and generated fixtures remain
+implementation artifacts checked by golden vectors against CORE-69/75/76.
 
 `DecodeLimits` names the caller's maximum record bytes, string bytes, element
 count and nesting depth. Check all lengths, sums and offsets before allocation;
@@ -481,13 +531,15 @@ no truncated buffer or hostile count can cause unchecked arithmetic or an
 unbounded allocation. Successful decoding returns fully owned values or a
 separately named borrowed view tied to its input lifetime—never a hidden span
 inside an owning-looking `Record`. Initially implement owned decode only.
-All malformed forms raise `base::Damaged` with a specific reason. Allocation
+Malformed bytes raise `base::Damaged` with CORE-69's exact reasons:
+`cut_short`, `unknown_kind`, `invalid_value`, `not_canonical`, `missing` or
+`trailing_bytes`. Allocation
 failure remains a resource error, not a false corruption diagnosis.
 
-The adapter below core may split a transaction's payload among journal frames;
-that must not change these bytes or imply a second logical commit. Exact journal
-frame limits and opaque durable marks are provider contracts, not fields added
-to model records.
+Each logical record occupies one journal frame under JRN-39; a too-large record
+is refused rather than fragmented. A transaction may contain many record
+frames, all belonging to that one attempt. Exact frame limits and durable
+marks belong to the journal contract, not fields added to model records.
 
 ## Errors and lifetime contracts
 
@@ -505,7 +557,7 @@ Representative reasons include unknown instance/concept/property/change,
 missing value, invalid key, type mismatch, inheritance cycle, conflicting
 definition, wrong reference target, counter exhausted, no transaction,
 transaction already open, fixed handle, closed unit, read-only session,
-write-poisoned and writer busy. Pinning, checking and
+stale_after_io_failure and writer busy. Pinning, checking and
 result state use named enums rather than magic values. Successful absent-value
 reads build no exception or error text.
 
@@ -533,11 +585,15 @@ helpers or use the production record application algorithm.
 | CORE-1, CORE-2 | Modules/public form; abstract handles | A client translation unit uses only core/base/bigint; two concrete backends run identical client code. |
 | CORE-3 | Values/definitions; logical records | UUID/name addressing across normal calls, bootstrap aliases and replay. |
 | CORE-4, CORE-5 | Read identity and consistent pinning | Concurrent parent/child commits cannot create a mixed fixed view; old fixed values survive later commits; live calls advance. |
-| CORE-6, CORE-7 | Reads and compound property envelope | Distinguish absent/null/null-reference; raw value/default/required and target schema data use one view; scalar/reference/keyed getters need no follow-up type or definition call. |
+| CORE-6, CORE-7 | Raw value and property metadata | Distinguish absence/null/null-reference and definition presence; requested value and available required/default metadata come from one state. Query schema packaging is covered separately by CORE-146. |
 | CORE-10 | Writers | Second writer in one unit refuses immediately; independent-unit writers can progress. |
-| CORE-11, CORE-12 | Writer state; compound mutations; commit records | No-op returns prior number; rollback and failed compound create/define/attach leave prior staged/published model state unchanged; consumed unpublished UUID draws never leak IDs. |
-| CORE-13 | Write-poisoned state | Inject unknown outcome; every later write in the storage session refuses until reopened. |
+| CORE-11, CORE-12 | Commit and rollback | No-op returns prior number; rollback leaves no committed effects. CORE-91 initial creation is atomic; optional define/attach helper changes cannot be inferred from these requirements. |
+| CORE-13, CORE-143 | Permanently stale readable state | Inject commit I/O failure and unknown outcome; C++ instance reads retain base plus pending edits, including unread properties/references/schema. Every new handle, transaction and mutation refuses by name. Fresh-session recovery and later allocation leave retained reads unchanged and never revive old objects. Python tests exercise the same provider guarantee. |
+| CORE-140, CORE-141, CORE-142 | Per-handle outcome lookup | Error carries handle/transaction UUIDs; distinguish committed local change, known non-commit and unknown. Retry uses a fresh UUID and reuses a number only if still available; lookup never confuses it with the first attempt or an ancestor change. |
 | CORE-20, CORE-21 | Handles; root/child records | Root lookup, both child modes, child enumeration, identity stability and replay. |
+| CORE-144 | Logical database and direct ancestry | Empty root/singleton child parent lists round-trip in records; root UUID may equal database UUID; reject foreign/missing parents, self/indirect cycles and unsupported multi-parent operations. Keep full Version and concept inheritance separate. |
+| CORE-145 | Backend readiness | Current reads and begin refuse during rebuild; no candidate root or intermediate change number escapes. Already captured views finish and retained stale views remain readable; current state becomes available only at complete publication. |
+| CORE-146 | Provider-owned query results | Cold derived concept instances materialize without identification/schema calls; descriptors are complete, owned and deduplicated. Separate matching/class-schema views, uncommitted-class status and original ObjectHandle identity follow the required rules. |
 | CORE-22 | Merge | Selected/full merge produces one parent change; includes creations/tombstones; any failure leaves parent unchanged. |
 | CORE-23 | Lifecycle | Close blocks all writes but retains fixed and historical reads; storage close is tested separately by wrapper. |
 | CORE-30 | History/view coordinates | Earlier state, previous and last touch, and selected-property histories agree with a small model; no cross-unit scalar comparison. |
@@ -551,22 +607,37 @@ helpers or use the production record application algorithm.
 | CORE-62, CORE-63 | Codec and ownership | Golden bytes independent of host; no stored pointer/encoded-key/file-offset member in record schema. |
 | CORE-70, CORE-71 | Reusable suite and model | Same suite runs on engine's test binding, native memory and shared backends; long seeded differential runs. |
 
+
+| CORE-8, CORE-9, CORE-19 | Raw/metadata read boundary | Defaults/required never materialize or reject core writes; unknown instance differs from absent slot; no all-instance gather. |
+| CORE-14, CORE-15, CORE-16, CORE-17, CORE-18, CORE-139 | Transactions, guards, external numbering | Concurrent handles transact independently; each transaction pins its base; invalid state/read-only/fork calls refuse by name; numeric conversion is explicit. |
+| CORE-24, CORE-25, CORE-26, CORE-28, CORE-29 | Root naming, child modes and identity | First root request names it; repeat wrong name refuses; labels/UUIDs reopen; overlay and COW visibility, copied-instance distinction and handle equality agree. |
+| CORE-31, CORE-32, CORE-33, CORE-34, CORE-35, CORE-36, CORE-37 | History and fixed views | Exact ancestry/version validation, precreation absence, uncommitted-instance last-change refusal and within-layer ordered unique effects; cross-layer order remains explicitly conditional. |
+| CORE-43, CORE-44, CORE-45, CORE-46, CORE-47, CORE-48, CORE-49, CORE-120, CORE-121, CORE-122 | Conditions and cursor capture | Exact numeric comparison; absent/default distinctions; empty conjunction/disjunction; valid ranges; reject invalid nested leaves before scanning; immutable result membership; pending instances last; inspectable value AST and UUID results. |
+| CORE-54, CORE-55, CORE-56, CORE-57, CORE-58, CORE-59 | Keys, lists and value identity | Required key order and position/integer identity, exact typed values, no stored list length, history by position, empty-name and missing-removal errors. |
+| CORE-64, CORE-65, CORE-66, CORE-67, CORE-68, CORE-69, CORE-74, CORE-75, CORE-76, CORE-77, CORE-78 | Logical records and generated codec | Required lifecycle fields/list ancestry, unnumbered lifecycle, merge without begin, UUID identity, accepted-call records, exact damage reasons, schema-owned canonical CBOR, external format version, MSF bigint, bootstrap sequence and no-change rollback. |
+| CORE-72 | Reopen conformance | Same visible values, definitions, queries, history and named refusals after reopen; backend factories supply fresh/existing instances. |
+| CORE-80, CORE-81, CORE-82, CORE-83, CORE-84, CORE-85, CORE-86, CORE-87, CORE-88 | Schema data and validation | Multiple concept parents, keyed links, cycle/name conflicts, historical ancestry, unique names, definition type/default rules and unknown-without-default behavior. |
+| CORE-89, CORE-90, CORE-91, CORE-95, CORE-96, CORE-97, CORE-98 | Instance/property operations | Reference visibility/null and valid target cases; named/initial creation atomicity; concept checks; detached raw values still readable; current write validation. Target enforcement ambiguity is retained as open decision 12. |
+| CORE-92, CORE-93, CORE-94 | Bootstrap/type fixtures | Exact UUIDs and listed builtin metadata before caller transactions; property type names round-trip and reject unknown names. |
+| CORE-100, CORE-101, CORE-102, CORE-103, CORE-104, CORE-105, CORE-106, CORE-107, CORE-108, CORE-109 | Merge closure and lifecycle | Selected current child values, full local changes, no-op, removals, precisely necessary creations, overwrite, all closed/fixed/active refusals and own-parent destination. Creation-order policy remains tied to open decision 10. |
+| CORE-110, CORE-111, CORE-112, CORE-113 | Local store properties | Numbered commits/history/keyed values without definitions; neither inherited nor merged. |
+| CORE-130, CORE-131, CORE-132, CORE-133, CORE-134, CORE-135, CORE-136, CORE-137, CORE-138 | Version and change coordinates | Independent local counters, captured complete ancestry, recorded bases, fixed historic parent states, per-layer lookup, base monotonicity, destination merge number and exact Version/LayerChange identity. |
+
 Query integration checks explicitly start a run after flushing object edits,
 mutate/commit/roll back the source transaction while the cursor is held, and
-verify both UUID membership and result-object attributes remain at run start.
+verify membership and result metadata stay at run start while canonical
+objects retain their owning handle's established read and identity rules.
 Core-py/Python additionally count zero store calls during each invalid condition
 construction, prove no object-layer filtering occurs, and compare every PY-37
 operator on native memory, shared files and the pure Python reference. These
 are planned implementation checks, not results obtained in this design task.
 
-Compound-read checks return references to previously uncached derived concepts,
-including recursive schema references and default targets. A counting caller
-must construct the correct classes using the one envelope and make no follow-up
-type/schema reads; a second read with verified stamps returns no unchanged
-descriptors. Inject failure at each compound-mutation staging step and compare
-the complete prior transaction state. Native-call counts for a builder with
-one versus many assignments remain one compound call, while emitted records
-remain ordinary model records.
+Boundary tests account for all calls needed to resolve an uncached reference
+class and validate a cached object's view. Extra batch helpers cannot be
+required merely by appearing in a design proposal. Atomic initial creation
+fault tests compare complete prior staged state and verify that accepted
+records replay identically after rollback or commit. Coverage of still-open
+cross-layer/schema policies remains conditional until their owning decisions.
 
 C++ examples and implementation follow the stated coding standards: braced
 control bodies, traits-supplied collaborators, semantic quantities and no
@@ -579,13 +650,14 @@ that every target was compiled here.
 
 1. Agree typed scalar/base/bigint seams; implement logical values, keys, errors
    and exact comparison helpers with unit/golden tests.
-2. Freeze builtin UUIDs, manifest, version/view and history-position contracts
-   with engine/core-py. Export logical fixtures usable by both languages; do
+2. Export the specified builtin UUIDs/manifest and align Version and proposed
+   history ordering with engine/core-py. Export logical fixtures usable by both languages; do
    not make pure Python import C++ to obtain them.
 3. Implement handle/storage/cursor abstractions and the conformance factory
    contract. An interface-only package must build independently.
-4. Freeze v1 logical record layout, then implement bounded codec, canonical
-   vectors and malformed-input tests. Send records to engine/journal adapter
+4. Define the required taut schema and generate its C++ types/codec; verify
+   deterministic CBOR, bounded decoding, canonical vectors and malformed-input
+   tests with the supported tool. Send records to engine/journal adapter
    review before a durable database is written.
 5. Implement reusable semantic and differential suites. Concrete repositories
    supply factories and run them; core must not acquire a production dependency
@@ -594,7 +666,8 @@ that every target was compiled here.
    defaults, untyped key collisions, missing fixed-view operation or plain
    runtime-error escape.
 
-Completion means the public core package has only its two runtime dependencies,
+Completion means the public core package has only its declared dependencies
+and verified schema-tool integration,
 its own unit/codec checks pass, every first-build requirement has a conformance
 case, and the concrete repositories execute those suites. Writing this design
 does not claim any of those runtime checks have already passed.
@@ -623,17 +696,22 @@ require the targeted concurrency, codec and differential tests specified above.
 See the workspace [design rationale](../../dev-docs/DESIGN_RATIONALE.md) for
 related cross-component reasoning.
 
-The remaining design handshakes are exact builtin UUID/manifest fixtures,
-view-token and history-reopening spelling, numeric-query
-and float-value semantics, bootstrap facade metadata installation, and the
-precise merge dependency policy. Owners are core with engine/core-py/Python
+Remaining handshakes include the proposed history ordering/reopening API,
+float-value identity, bootstrap numbering, ambiguous merge/schema policies
+listed in the requirements, and the generated taut integration. Builtin UUIDs,
+bootstrap metadata, numeric query comparison and record encoding semantics are
+already specified and must not be reopened as arbitrary design choices. Owners are core with engine/core-py/Python
 as appropriate; root coordination tracks them. They are bounded API/fixture
 decisions, not permission to change dependencies. PYC-6's “any size wherever
 an integer is” must be reconciled with NUMBER's specified int64 arm: the
 proposed lossless route chooses BIGINT for a wide raw Python int and rejects
 an explicitly NUMBER-tagged out-of-range integer, never truncates it.
 
-Indexes, query planning, migrations, reclamation, binary compatibility with
+Scan queries suffice for the first alpha. Query indexes and optional
+per-concept instance indexes are a near-term post-alpha priority, expected
+before production release with exact release criteria still to be set. The
+query/result contract must remain stable. Required ordered slot/history
+structures are unaffected. Migrations, reclamation, binary compatibility with
 other formats and new languages remain outside this first build. No external
 dependency defect or infrastructure change has been demonstrated necessary
 by this design work.

@@ -55,7 +55,9 @@ either.
 - **Handles.** All reading and writing goes through a handle. A handle is a
   layer of the database: a root, or a child of another handle. A child is
   either an overlay or a copy-on-write child, by a named mode. Any handle
-  can also be fixed, and is then read-only.
+  can also be fixed, and is then read-only. Direct parent identities are
+  represented as a list: empty for the root and one entry for a child in the
+  first build. Inheriting multiple handles is deferred (CORE-144).
 - **Versions.** A view is what a read sees: a transaction, a query, or a
   fixed handle. When a view starts it takes the change number of every layer
   it reads, one for its own handle and one for each handle from there to the
@@ -125,8 +127,55 @@ either.
   to the number the handle already had (CORE-78).
 - **CORE-12.** A rollback leaves the database as if the transaction had not
   started.
-- **CORE-13.** After a commit whose outcome is not known, the storage refuses
-  further changes until it is opened again.
+- **CORE-13.** After a commit I/O failure or an unknown commit outcome, the
+  storage session permanently refuses further changes. Recovery uses a fresh
+  session; existing objects follow the stale-read contract of CORE-143.
+- **CORE-140.** A transaction is on one handle and is recorded by that
+  handle's journal where records are kept. It is the same transaction, with
+  the UUID assigned when it starts (CORE-74). An error reporting an unknown
+  commit outcome carries that transaction UUID and the UUID of its owning
+  handle. Neither a proposed change number nor the parent's change number
+  identifies this attempt.
+- **CORE-141.** After reopening the same database instance, a caller can
+  ask for a transaction's outcome by handle UUID and transaction UUID. The
+  result is one of three named states: committed, not committed, or unknown.
+  A committed result gives its change number in that handle's own layer
+  when the recorded operation has one; unnumbered operations of CORE-65
+  have none. A not-committed result requires sufficient evidence. A partial
+  scan, damaged or unavailable evidence, or a transaction still in progress
+  cannot establish non-commit. Provider I/O errors retain their normal
+  error reporting. The lookup changes no data, does not retry the operation
+  and never searches another database instance for matching UUIDs. A
+  no-change transaction ends as a rollback (CORE-78), so its journal outcome
+  is not committed despite the successful no-change API return.
+- **CORE-142.** Retrying after a confirmed non-commit starts a new
+  transaction with a new UUID. The unsuccessful attempt consumes no change
+  number. If no intervening numbered change consumes it on that handle, a retry that
+  makes a change takes the same next change number the first attempt would
+  have taken. Parent and child handles number their changes independently.
+  An I/O error alone does not establish non-commit or justify assuming that
+  this number is still available.
+- **CORE-143.** A commit I/O failure or unknown commit outcome leaves existing
+  handles and concept instances stale, readable and nonwritable. This is a
+  C++ model guarantee, preserved by the Python bindings and object API.
+  Retained reads include pending creations, values and removals over the
+  captured base view, including properties, collections, references and
+  schema that the caller has not read before. Other existing views keep their
+  captured state. These reads neither claim that pending edits committed nor
+  refresh to later database state. Retention must survive recovery and later
+  allocation in a fresh session; it cannot depend solely on a wrapper cache
+  or abandoned storage that may be reused.
+  Through the stale session or its handles, opening another handle or fixed
+  view, reopening in place, starting or completing a transaction, and changing
+  any instance or schema are refused with a named state error, proposed reason
+  `stale_after_io_failure`. No rollback or failure cleanup discards the
+  retained object state. Required writer cleanup releases writable
+  capabilities while retaining read ownership, so keeping old objects alive
+  does not block a fresh session's recovery. A fresh open never revives or
+  silently rebinds old objects. Explicit close, destruction and fork rules
+  retain their separate meanings. Ordinary validation, build or non-I/O
+  commit refusals keep their existing rollback rules; a read I/O error alone
+  does not invoke this transition.
 - **CORE-17.** A change number crosses to and from an unsigned 64-bit integer
   through one named function, for the record encoding and for bindings to
   other languages. Nothing else makes a change number from an integer.
@@ -189,6 +238,28 @@ either.
 - **CORE-25.** Each handle has a UUID, given when it is made, that stays the
   same when the database is opened again. Records name a handle by it
   (CORE-67).
+- **CORE-144.** A logical database has one stored UUID, shared by all its
+  handles and files. It identifies neither a directory nor one runtime open
+  (CORE-28). A handle has its own UUID; the root handle may use the logical
+  database UUID. Each handle's direct ancestry is a list of parent handle
+  UUIDs fixed when it is created. The root has no parents. A child has
+  exactly one parent in the first build, in the same logical database; the
+  list representation reserves multiple-parent handle inheritance as a
+  deferred feature. No handle may name itself as a parent or participate
+  in an indirect ancestry cycle. Creation and replay validate these rules
+  before exposing the handle. A multi-parent list is reported as unsupported
+  by the first build, never truncated to its first entry. Parent identities
+  are not file UUIDs and do not specify a captured version; CORE-131/132
+  separately record the change read from every ancestor. This rule is
+  separate from multiple inheritance between concepts (CORE-80 onwards).
+- **CORE-145.** A handle state being rebuilt is not available for a new
+  current-state read or transaction until rebuilding has established its
+  final handle-local change and published a complete state. The backend
+  reports unavailability by name, without exposing partial replay state.
+  A read that captured a complete immutable view before rebuilding began
+  may finish using that view. Existing retained stale snapshots of CORE-143
+  keep their read-only guarantee; they do not represent current rebuilding
+  state. Backends own rebuild coordination and error details.
 - **CORE-29.** A handle also has a label a person can read. The root's label
   is its name. A child's is its parent's label, a dot, and the child's place
   among its parent's children counted from 1, as in `main.1.2`. A label
@@ -203,7 +274,12 @@ either.
 - **CORE-28.** Two handles compare equal exactly when they are the same
   handle of the same database and are fixed at the same version or both not
   fixed. A handle says which database it belongs to, so a caller can tell
-  whether two handles share one.
+  whether two handles share one. This refers to the runtime database
+  instance, not merely matching persisted database UUIDs: an externally
+  copied folder retains its UUIDs but is a separate database instance.
+  The runtime identity may be ephemeral; its representation and lifetime
+  remain to be specified. The proposed `database()` result must support this
+  distinction without requiring stored UUIDs to change.
 - **CORE-23.** Closing a handle stops writes through it. Reads stay valid.
 - **CORE-27.** Closing a handle with a transaction open is refused with a
   state error. A closed handle refuses a new transaction, a new child, and a
@@ -298,10 +374,29 @@ either.
   of several, in a range, or exists.
 - **CORE-42.** A query reads through the handle as any other read does. It
   is a view, with a version of its own (CORE-131).
-- **CORE-122.** A listing and a query yield the UUIDs of instances; the
-  caller reads their properties through the handle. A condition is a value
+- **CORE-122.** A listing and a query yield results carrying each instance's
+  UUID and actual concept identity, with the metadata of CORE-146 sufficient
+  to construct concept instances from the results. Properties are read
+  through the owning handle; a result does not eagerly gather every property
+  of an instance. A condition is a value
   given to the call, never text to be read as a language, and has no part
   that orders or limits the result: that belongs to a layer above.
+- **CORE-146.** Query execution belongs to the database provider. A cursor
+  supplies all identity and concept/schema metadata needed to materialize
+  each result as an instance of its actual concept, including derived
+  concepts, without follow-up concept or schema lookups. Metadata is owned
+  with the result/cursor and may be deduplicated among results. It names the
+  captured query view and the view of each schema descriptor; these are not
+  assumed identical. A consumer whose class rules use a transaction's
+  starting committed schema receives that schema view as well, while query
+  matching sees the captured pending changes. If a matching instance's
+  concept is absent from the permitted class-schema view, the result states
+  that fact so the consumer can give its required materialization error
+  without hiding the match or performing another lookup. Results provide
+  logical metadata, never generated Python code. They preserve the caller's
+  object/handle identity policy rather than requiring a new public handle
+  or rebinding an existing object on each query. The provider performs all
+  matching; consumers may wrap results but do not filter them themselves.
 - **CORE-43.** In a condition, numbers compare by value across 64-bit
   integers, floats and integers of any size: 5 equals 5.0. The comparison is
   exact, with no rounding. Every other value equals another only when both
@@ -463,9 +558,11 @@ either.
   a value was removed; a store property was written; a merge. Each mirrors
   one call that changes the database.
 - **CORE-64.** Each record carries:
-  - a root handle was made: the handle's UUID and its name;
-  - a child handle was made: the parent handle, the mode, the child's UUID
-    and the version of the parent that the child was made at;
+  - a root handle was made: the handle's UUID, its name and its empty
+    direct-parent UUID list (CORE-144);
+  - a child handle was made: the direct-parent handle UUID list, the mode,
+    the child's UUID and the version of its parent when the child was made.
+    The list has one entry in the first build;
   - a handle was closed: the handle;
   - a transaction began: the handle, and the version the transaction reads
     at;
@@ -512,7 +609,8 @@ either.
   had (CORE-11).
 - **CORE-74.** Each recorded unit, which is a transaction, a merge or a call
   of CORE-65, has a UUID of its own, given when it starts. Whatever stores
-  the records names the unit by that UUID.
+  the records names the unit by that UUID. A retry is a new unit and uses a
+  new UUID (CORE-142).
 - **CORE-77.** Where a database keeps records, they begin, after the record
   that makes its root, with a transaction on the root that creates the
   built-in concepts and definitions by ordinary records. A replay makes them
@@ -576,6 +674,11 @@ public:
 };
 
 struct LayerChange { Uuid handle; ChangeNumber change; };   // CORE-138: one change, by its handle and its number
+enum class TransactionStatus { committed, not_committed, unknown };
+struct TransactionOutcome {
+    TransactionStatus status;
+    std::optional<ChangeNumber> change;                    // only a committed numbered change
+};
 
 class Version {                         // CORE-131, CORE-137
 public:
@@ -683,9 +786,16 @@ public:
     const std::vector<Condition>& parts() const noexcept;   // of an inner node; one for a negation
 };
 
+class QueryMetadata;                    // proposed owning view/schema result contract, CORE-146
+class QueryResult {
+public:
+    Uuid instance_uuid() const;
+    Uuid concept_uuid() const;
+    const QueryMetadata& metadata() const; // owned with the result; no database lookup
+};
 class InstanceCursor {                  // yields each matching instance once (CORE-48)
 public:
-    std::optional<Uuid> next();
+    std::optional<QueryResult> next();   // CORE-122, CORE-146; exact result shape proposed
 };
 
 class Handle {
@@ -754,15 +864,21 @@ class Storage {
 public:
     virtual ~Storage() = default;
     virtual std::unique_ptr<Handle> get_handle(std::string_view key) = 0;      // CORE-20, CORE-24
+    virtual TransactionOutcome transaction_outcome(const Uuid& handle, const Uuid& transaction) const = 0; // CORE-141
 };
 
 // Errors (CORE-53). Each has reason() returning a named reason. The reasons of
-// StateError include read_only (CORE-18) and forked (CORE-139).
+// StateError include read_only (CORE-18), forked (CORE-139), and the proposed
+// stale_after_io_failure reason (CORE-143).
 class KeyError   : public std::out_of_range {};
 class ValueError : public std::invalid_argument {};
 class StateError : public std::logic_error {};
 class WriterBusy : public std::runtime_error {};
-class CommitOutcomeUnknown : public std::runtime_error {};
+class CommitOutcomeUnknown : public std::runtime_error {
+public:
+    Uuid handle_uuid() const noexcept;                    // CORE-140
+    Uuid transaction_uuid() const noexcept;
+};
 ```
 
 Records:
@@ -881,6 +997,42 @@ The conformance suite covers at least:
 - Store properties: each of CORE-110 to CORE-113.
 - A database opened again: definitions, queries, ancestry, a merge and the
   order of creation, each read and refused as before (CORE-72).
+- Unknown commit outcomes: the error identifies the owning handle and
+  transaction. After reopening, lookup distinguishes committed with its
+  handle-local change number, known non-commit, and insufficient evidence.
+  Querying another handle cannot return the first handle's outcome. An
+  unnumbered committed operation has no change number (CORE-140, CORE-141).
+- Confirm a failed attempt did not commit, retry with a fresh UUID and
+  verify reuse of the available change number only when no intervening
+  change took it. The failed attempt's lookup never becomes the retry's
+  success merely because their candidate change number matched. Repeat
+  with independent parent and child numbering and a successful no-change
+  transaction (CORE-142).
+- After commit I/O failure, use retained C++ handles/instance operations to
+  read pending and previously unread scalar, collection, reference and schema
+  values. The Python conformance suite must observe the same state and named
+  refusals. New handles, fixed views, transactions and every mutation refuse.
+  Keep the old objects alive through fresh-session recovery, later commits
+  and reuse of abandoned allocations; old reads stay unchanged and old
+  objects never become writable. Include other handles and pending edits in
+  the failed session. Explicit close and ordinary non-I/O refusal retain
+  their separate behavior (CORE-143).
+- Handle ancestry: root with an empty parent list, including root UUID equal
+  to logical database UUID; child and grandchild with one direct parent
+  each; missing/foreign parents, self-parenting and indirect cycles refuse
+  before exposure. Multi-parent input is unsupported in the first build.
+  Record round trips preserve list shape without confusing it with the full
+  ancestor version or concept inheritance (CORE-144).
+- Where rebuilding exists, a new current read or transaction during rebuild
+  refuses by name. No intermediate root or change number escapes. Reads
+  already holding complete views finish, and retained stale snapshots remain
+  readable. Current reads resume only after complete publication (CORE-145).
+- Query/list results carry actual concept identities and complete needed
+  schema/view metadata before exposure. Construct a previously uncached
+  derived concept instance with no follow-up identity/schema lookup. Check
+  distinct pending query and committed class-schema views, explicit absence
+  of an uncommitted concept from the latter, recursive schema references,
+  deduplication and retained metadata lifetime (CORE-122, CORE-146).
 
 CORE-18 is tested where a database can be opened to read only, and CORE-77
 where records are kept: both in gyldan-shared. CORE-139 is tested by each
@@ -917,9 +1069,18 @@ Choices that need no further decision.
 Not in the first build. Each is an addition that can be made later without
 undoing what is built first.
 
+- **Inheriting several handles.** Direct ancestry is already list-shaped,
+  but the first build accepts one parent for a child. Parent precedence,
+  conflicting inherited values, capture of several ancestry paths, labels
+  and merge destinations need a later design. This does not defer existing
+  multiple inheritance between concepts, nor introduce cross-database
+  handle inheritance (CORE-144).
 - **Queries through an index.** See gyldan-engine. Nothing in this
   interface changes when they are added: a query returns the same instances
-  with or without an index.
+  with or without an index, with the same result metadata. Scan-based queries
+  suffice for the first alpha. Indexing is a near-term post-alpha priority,
+  expected to be needed before production release; exact release criteria
+  are not fixed here. A per-concept instance index is optional for alpha.
 
 Decisions that go with them, to be made then:
 
@@ -970,13 +1131,8 @@ Decisions that go with them, to be made then:
    read from any thread; or every call.
 8. **Whether a child handle can be made while its parent has a transaction
    open,** and, if not, that it is refused with a state error.
-9. **Two calls a layer above may need,** each either added or left out:
-   - the outcome of a transaction, asked for by the transaction's UUID
-     (CORE-74), after a commit whose outcome was not known (CORE-13). The
-     UUID is then given to the caller before the commit, and the error of
-     CORE-13 carries it. A transaction that changed nothing answers as rolled
-     back, though its commit returned (CORE-78);
-   - the properties a given change touched.
+9. **Whether to expose the properties a given change touched.** Transaction
+   outcome lookup is settled and required by CORE-140 through CORE-142.
 10. **Where a listing puts instances of a child and of its parents**
     (CORE-121; see ENG-44 of gyldan-engine): in one order of creation across
     the handles, or each handle's in turn; and where an instance that both a
