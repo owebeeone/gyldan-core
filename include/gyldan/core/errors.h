@@ -7,9 +7,11 @@
 namespace gyldan::core {
 enum class KeyFault { unknown_instance, unknown_concept, unknown_property, unknown_change, missing_value };
 enum class ValueFault { wrong_value_kind, wrong_key_kind, invalid_key, empty_property_name,
-    unknown_property_type, invalid_version, inheritance_cycle, conflicting_definition, wrong_reference_target };
+    unknown_property_type, invalid_version, inheritance_cycle, conflicting_definition, wrong_reference_target,
+    no_entry_key, nan_condition_value, unordered_condition_range, mixed_condition_bounds, invalid_condition };
 enum class StateFault { number_exhausted, no_transaction, transaction_open, fixed_handle,
-    closed_handle, read_only, stale_after_io_failure, writer_busy, outcome_unknown, forked_session, rebuilding };
+    closed_handle, read_only, stale_after_io_failure, writer_busy, outcome_unknown, forked_session, rebuilding,
+    condition_not_leaf, look_not_entry, query_scan_required };
 namespace detail {
 inline std::string describe(KeyFault reason) {
     switch (reason) {
@@ -32,6 +34,11 @@ inline std::string describe(ValueFault reason) {
     case ValueFault::inheritance_cycle: { return "inheritance cycle"; }
     case ValueFault::conflicting_definition: { return "conflicting definition"; }
     case ValueFault::wrong_reference_target: { return "wrong reference target"; }
+    case ValueFault::no_entry_key: { return "an entry condition requires a keyed entry"; }
+    case ValueFault::nan_condition_value: { return "NaN is not a condition literal"; }
+    case ValueFault::unordered_condition_range: { return "this value kind cannot bound a range"; }
+    case ValueFault::mixed_condition_bounds: { return "condition bounds have incompatible kinds"; }
+    case ValueFault::invalid_condition: { return "invalid condition"; }
     }
     return "invalid model value";
 }
@@ -48,6 +55,9 @@ inline std::string describe(StateFault reason) {
     case StateFault::outcome_unknown: { return "commit outcome unknown"; }
     case StateFault::forked_session: { return "storage inherited across fork"; }
     case StateFault::rebuilding: { return "backend rebuilding"; }
+    case StateFault::condition_not_leaf: { return "this condition has no leaf test"; }
+    case StateFault::look_not_entry: { return "this look has no entry key"; }
+    case StateFault::query_scan_required: { return "a complete candidate scan is required"; }
     }
     return "invalid model state";
 }

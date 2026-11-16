@@ -1,6 +1,7 @@
 # gyldan-core design
 
-Status: 17 November 2026. First-build design, not an implemented API.
+Status: 17 November 2026. Foundation and Core–Query binding implemented;
+remaining provider interfaces are first-build design proposals.
 [Requirements](REQUIREMENTS.md) are authoritative. New API names, wire tags and
 semantic choices explicitly called proposals below remain design proposals;
 they are not changes to requirements. See the workspace
@@ -14,7 +15,8 @@ iteration-start views including a transaction's flushed object edits.
 The [foundation API](FOUNDATION_API.md) is implemented and
 [platform-validated](VALIDATION.md) as of 17 November: values, keys, numbers,
 logical identities, errors and builtins. Remaining interfaces in this design
-are not implemented by that slice.
+remain pending. The [Core–Query binding API](QUERY_BINDING_API.md) specifies
+the implemented shared aliases, factory facade, borrowed reader and error boundary.
 
 ## Responsibility and implementation boundary
 

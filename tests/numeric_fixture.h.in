@@ -1,0 +1,2 @@
+#pragma once
+inline constexpr const char* numeric_fixture_path = "@CMAKE_CURRENT_SOURCE_DIR@/data/numeric_relations.tsv";

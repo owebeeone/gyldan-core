@@ -6,11 +6,12 @@ concept/definition fixtures. The language-neutral `fixtures/builtins.v1.json`
 is installed under `share/gyldan-core` and checked against the C++ manifest. Target: `gyldan::core`; umbrella:
 `<gyldan/core/core.h>`.
 
-This first slice uses gyldan-base and gyldan-bigint. The complete Core contract
-also depends on Query; condition integration is being implemented separately.
-This foundation package neither includes nor reimplements Query's AST. Handles,
-transactions, persistence, generated record codecs and database conformance are
-not implemented by this slice.
+Core depends on gyldan-base, gyldan-bigint and gyldan-query. It re-exports
+Query's condition types configured for Core's full value/key domain, with
+Core-facing factories and named error translation. Handles, transactions,
+persistence, generated record codecs and database conformance remain pending.
+See the [binding API](dev-docs/QUERY_BINDING_API.md) and
+[platform validation](dev-docs/QUERY_BINDING_VALIDATION.md).
 
 ```cpp
 #include <gyldan/core/core.h>
@@ -43,7 +44,7 @@ No cross-layer ordering is invented.
 
 ## Build and test
 
-Use CMake 3.25+ with Base, BigInt and test-only gyldan-testing installed or in the
+Use CMake 3.25+ with Base, BigInt, Query, KeyEncoding and test-only gyldan-testing installed or in the
 sibling workspace. Set `GYLDAN_DEPENDENCY_ROOT` explicitly for another layout.
 Tests use GoogleTest with a pinned, opt-in fetch fallback enabled by the presets.
 
@@ -59,7 +60,7 @@ fixtures, float bits, canonical keys, exact builtin identities, source rules and
 separate source/installed two-translation-unit consumers.
 
 ```console
-gyldan-gci --repo gyldan-core --dependency gyldan-base=gyldan-base --dependency gyldan-bigint=gyldan-bigint --dependency gyldan-testing=gyldan-testing --parallel
+gyldan-gci --repo gyldan-core --dependency gyldan-base=gyldan-base --dependency gyldan-bigint=gyldan-bigint --dependency gyldan-query=gyldan-query --dependency gyldan-key-encoding=gyldan-key-encoding --dependency gyldan-testing=gyldan-testing --parallel
 ```
 
 The command above runs from the workspace root. Each platform gets the same

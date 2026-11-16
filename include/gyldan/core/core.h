@@ -1,4 +1,4 @@
-// Foundation umbrella; the Query-owned condition API is a separate integration slice.
+// Public model foundation and shared Query condition binding.
 #pragma once
 #include "gyldan/core/builtins.h"
 #include "gyldan/core/definition.h"
@@ -10,3 +10,5 @@
 #include "gyldan/core/types.h"
 #include "gyldan/core/value.h"
 #include "gyldan/core/hash.h"
+
+#include "gyldan/core/condition.h"

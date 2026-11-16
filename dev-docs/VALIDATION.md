@@ -1,5 +1,8 @@
 # Foundation validation
 
+This records the original foundation slice. For the current shared condition
+binding and expanded 40-check suite, see [binding validation](QUERY_BINDING_VALIDATION.md).
+
 17 November 2026. Validation of the implemented Core foundation, not a complete
 Core database or Query integration. No remote scratch directories were copied.
 GCI used the same working-source snapshot and explicit Base/BigInt/Testing

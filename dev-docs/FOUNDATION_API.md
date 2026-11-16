@@ -42,9 +42,9 @@ arbitrary bytes. Only valid UTF-8 has settled cross-language code-point ordering
 invalid native key text currently uses unsigned byte order, with language policy
 still open. Hashes of large integers may allocate for their exported value.
 
-The foundation build links Base and BigInt only. The full Core -> Query contract
-remains approved; its public condition binding and package dependency will be
-added with the shared-AST integration, not inferred from this foundation target.
+The build now links Base, BigInt and Query. The [shared condition binding](QUERY_BINDING_API.md)
+adds configured Query aliases, Core-facing factories, exact numeric predicate
+comparison and named error translation without another AST or evaluator.
 Record generation/CBOR and all concrete database APIs remain outside this slice.
 
 The portable `fixtures/builtins.v1.json` fixture is derived from CORE-92/93 and
