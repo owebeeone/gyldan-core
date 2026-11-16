@@ -1,0 +1,23 @@
+add_executable(core_tests foundation_test.cpp)
+target_link_libraries(core_tests PRIVATE gyldan::core gyldan::testing GTest::gtest_main)
+set_target_properties(core_tests PROPERTIES CXX_EXTENSIONS OFF)
+if(MSVC)
+    target_compile_options(core_tests PRIVATE /W4 /WX /permissive- /Zc:__cplusplus)
+else()
+    target_compile_options(core_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror)
+endif()
+include(GoogleTest)
+gtest_discover_tests(core_tests DISCOVERY_MODE PRE_TEST)
+gyldan_check_sources(SourceRules ${PROJECT_SOURCE_DIR})
+gyldan_check_headers(core_tests ${PROJECT_SOURCE_DIR})
+if(GYLDAN_CORE_INSTALL)
+    gyldan_check_consumers(${PROJECT_SOURCE_DIR} ${PROJECT_BINARY_DIR})
+endif()
+
+add_executable(core_manifest_dump manifest_dump.cpp)
+target_link_libraries(core_manifest_dump PRIVATE gyldan::core)
+set_target_properties(core_manifest_dump PROPERTIES CXX_EXTENSIONS OFF)
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+add_test(NAME Builtins.PortableManifest COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/check_manifest.py $<TARGET_FILE:core_manifest_dump>
+    ${PROJECT_SOURCE_DIR}/fixtures/builtins.v1.json)

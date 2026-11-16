@@ -75,17 +75,15 @@ The symbolic sets already agree:
 Matching declaration order is not an enum ABI. Do not translate by numeric
 casts, variant indices, strings, serialized expressions or a whole-tree codec.
 
-Under CORE's dependency contract and QRY-1/2, core does not include query and
-query does not include core. Therefore directly aliasing query's enums into
-core would change that contract even if the shared header were tiny.
-
-**Recommended first step:** keep core's public AST and add one engine-owned,
-exhaustive adapter using the symbolic tags above. Lower/validate once per query
-run, not once per candidate. Map bounds explicitly; lower Look and all value
-kinds without lossy conversions. Add differential fixtures for every operator,
-empty boolean node, nested negation and absent/default distinction. Do not
-introduce a new repository just to share eight enum constants, or put model
-condition tags into base.
+**Updated decision, 17 November 2026:** Core now depends directly on Query.
+The earlier independent-AST/engine-translation recommendation is superseded.
+Core exposes Query-owned condition/operator/test/look/bound types configured
+for its full Value/Key interfaces. Query must support supplied value/key traits
+or equivalent templates, without depending on Core. Engine evaluates that same
+tree and prepares schema/slot access once per run. There is no duplicate AST
+or enum translation. Test every operator, empty boolean node, nested negation
+and absent/default distinction through the shared API. This contract change
+does not claim the current probe's missing value/look support is implemented.
 
 The current query Value is only bool/int64/double/string/Uuid; it cannot replace
 core Value. Complete bigint, explicit null, null-reference, real reference and
@@ -117,13 +115,11 @@ existence distinct from absence; NaN remains a stored value. Add candidate-NaN
 fixtures for equality, membership, bounded/unbounded ranges, negation and
 indexed-versus-scan agreement. No query implementation was changed in this review.
 
-**Possible later optimization:** query algorithms parameterized by an AST/value
-reader, with the engine providing traits for core types. A borrowed reader can
-avoid constructing a duplicate tree and copying literals while query still
-depends on no core header. Query may retain its owning Condition for standalone
-use. This is a proposed interface extension to document against QRY-2, not
-something the current query implementation already supports. All borrowed
-state must outlive the compiled plan/cursor.
+**Implementation seam:** Query's shared AST must support a Core value/key
+binding without a Core include. A captured-view slot reader can also avoid
+per-candidate Record copies. Query retains standalone use; this is required
+integration work under revised QRY-2, not an implemented probe feature. Any
+borrowed state must outlive the compiled plan/cursor.
 
 ## Optimizations to prioritize
 
@@ -160,7 +156,7 @@ state must outlive the compiled plan/cursor.
    committed/pending revision; scanning a later-mutated working root would break
    CORE-48. Materialized membership is a valid initial correctness tradeoff.
 
-Measure AST lowering allocations, slots read per candidate, bigint comparison
+Measure condition preparation allocations, slots read per candidate, bigint comparison
 copies, planning peak memory, traversal allocations/seeks and metadata reuse.
 First establish identical results on the full value/look algebra and retained
 views; optimize without turning incomplete query support into changed semantics.

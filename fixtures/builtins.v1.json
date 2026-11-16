@@ -1,0 +1,141 @@
+{
+  "manifest_version": 1,
+  "namespace": "56f5715e-1c28-51b0-9d9a-bc13c4544663",
+  "concepts": [
+    {
+      "uuid": "92bf4a45-2d96-5038-868e-e92ccefc6052",
+      "name": "concept",
+      "python_name": "Concept"
+    },
+    {
+      "uuid": "0a99b202-ba30-5448-937c-34fd2983fb63",
+      "name": "property",
+      "python_name": "Property"
+    }
+  ],
+  "definitions": [
+    {
+      "uuid": "e3cffd5e-dfe4-5611-adf1-a8bce63a5eb6",
+      "name": "name",
+      "on": [
+        "concept",
+        "property"
+      ],
+      "type": "string",
+      "required": true,
+      "shape": null,
+      "target": null
+    },
+    {
+      "uuid": "5e829a95-8801-5c50-9123-a1505d8c44e2",
+      "name": "python_name",
+      "on": [
+        "concept",
+        "property"
+      ],
+      "type": "string",
+      "required": false,
+      "shape": null,
+      "target": null
+    },
+    {
+      "uuid": "f3f25d2f-3419-5585-a4d2-3f6641f632e9",
+      "name": "properties",
+      "on": [
+        "concept"
+      ],
+      "type": "concept_instance",
+      "required": false,
+      "shape": "map",
+      "target": "property"
+    },
+    {
+      "uuid": "f3876d77-9599-53f7-9f40-a8ae3022697e",
+      "name": "extends",
+      "on": [
+        "concept"
+      ],
+      "type": "concept_instance",
+      "required": false,
+      "shape": "map",
+      "target": "concept"
+    },
+    {
+      "uuid": "3b650e6c-8467-543d-9771-ce9113cac802",
+      "name": "property_type",
+      "on": [
+        "property"
+      ],
+      "type": "string",
+      "required": true,
+      "shape": null,
+      "target": null
+    },
+    {
+      "uuid": "9def06b4-4e4e-5edf-8033-83e667f95a0e",
+      "name": "required",
+      "on": [
+        "property"
+      ],
+      "type": "boolean",
+      "required": true,
+      "shape": null,
+      "target": null
+    },
+    {
+      "uuid": "de459e6c-f541-56ae-a09b-4041d4637ca0",
+      "name": "default",
+      "on": [
+        "property"
+      ],
+      "type": "unknown",
+      "required": false,
+      "shape": "scalar",
+      "target": null
+    },
+    {
+      "uuid": "730dfd35-5027-5b06-b70d-189adc16e666",
+      "name": "shape",
+      "on": [
+        "property"
+      ],
+      "type": "string",
+      "required": false,
+      "shape": null,
+      "target": null
+    },
+    {
+      "uuid": "987953db-2d6c-50d9-9675-07bce176a9d0",
+      "name": "element_type",
+      "on": [
+        "property"
+      ],
+      "type": "string",
+      "required": false,
+      "shape": null,
+      "target": null
+    },
+    {
+      "uuid": "4229c350-b547-58b5-90ca-1f163f853645",
+      "name": "value_type",
+      "on": [
+        "property"
+      ],
+      "type": "string",
+      "required": false,
+      "shape": null,
+      "target": null
+    },
+    {
+      "uuid": "bb61bdfb-580f-5566-801a-a8c3bcae1686",
+      "name": "target_concept",
+      "on": [
+        "property"
+      ],
+      "type": "concept_instance",
+      "required": false,
+      "shape": null,
+      "target": null
+    }
+  ]
+}

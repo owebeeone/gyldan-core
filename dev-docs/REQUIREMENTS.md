@@ -1,6 +1,6 @@
 # gyldan-core: requirements
 
-Status: 16 November 2026. Requirements, with proposed interfaces. A signature
+Status: 17 November 2026. Requirements, with proposed interfaces. A signature
 marked *proposed* is a starting point, not a decision.
 
 ## Purpose
@@ -17,14 +17,16 @@ either.
 ## Where it sits
 
 - **Uses:** [gyldan-bigint](../../gyldan-bigint/dev-docs/REQUIREMENTS.md) and
-  [gyldan-base](../../gyldan-base/dev-docs/REQUIREMENTS.md); and, from
+  [gyldan-base](../../gyldan-base/dev-docs/REQUIREMENTS.md), and
+  [gyldan-query](../../gyldan-query/dev-docs/REQUIREMENTS.md); and, from
   outside gyldan, `taut`, for the schema of its records (CORE-75).
 - **Used by:** gyldan-engine, gyldan-memory, gyldan-shared and gyldan-python.
   See [the repository map](../../dev-docs/repo-map.md).
 - **Meaning of conditions:**
   [gyldan-query](../../gyldan-query/dev-docs/REQUIREMENTS.md) defines what a
-  condition means (QRY-10 to QRY-15); core defines the condition as an
-  interface type and does not depend on gyldan-query.
+  condition means (QRY-10 to QRY-15) and owns its condition tree, operators,
+  tests, looks and bounds. Core directly uses and may re-export those types;
+  it defines no second condition tree. Query does not depend on core.
 - **Rules for the code:**
   [C++ coding standards](../../dev-docs/CPP_CODING_STANDARDS.md).
 
@@ -372,7 +374,8 @@ either.
 - **CORE-121.** A listing through a handle with a transaction open yields the
   instances that transaction created after the committed ones.
 - **CORE-41.** A handle finds the instances of a concept for which a
-  condition holds. A condition is a tree of all-of, any-of and negation over
+  condition holds. The condition is the gyldan-query-owned tree, reused
+  directly through the core interface, of all-of, any-of and negation over
   leaves. A leaf names a property, says which of its values it looks at (the
   single value, any entry, or one entry), and applies one test: equals, one
   of several, in a range, or exists. What a condition means is defined by
@@ -424,7 +427,8 @@ either.
 - **CORE-48.** A cursor yields the instances that matched in the state the
   handle saw when the query was made, whatever is committed while it is
   read.
-- **CORE-120.** A condition tree can be read by an implementation: each
+- **CORE-120.** The shared gyldan-query condition tree can be read by an
+  implementation without translation to a second AST: each
   node's kind and parts, and each leaf's property, look, key, test, values
   and bounds.
 
@@ -744,49 +748,11 @@ struct PropertyReading {                                                        
 };
 
 // Conditions (CORE-41 to CORE-49, CORE-120)
-enum class LookKind  { single_value, any_entry, entry };
-enum class BoundKind { inclusive, exclusive };
-enum class TestKind  { equals, one_of, in_range, exists };
-enum class ConditionKind { leaf, all_of, any_of, negation };
-
-class Look {
-public:
-    static Look single_value();
-    static Look any_entry();
-    static Look entry(Key);             // throws ValueError for Key::none() (CORE-49)
-    LookKind kind() const noexcept;
-    const Key& key() const noexcept;    // the key of an entry; Key::none() otherwise
-};
-class Bound {
-public:
-    static Bound inclusive(Value);
-    static Bound exclusive(Value);
-    BoundKind kind() const noexcept;
-    const Value& value() const noexcept;
-};
-class Test  {
-public:
-    static Test equals(Value);
-    static Test one_of(std::vector<Value>);
-    static Test in_range(std::optional<Bound> lower, std::optional<Bound> upper);
-    static Test exists();
-    TestKind kind() const noexcept;
-    const std::vector<Value>& values() const noexcept;      // of equals and one_of
-    const std::optional<Bound>& lower() const noexcept;
-    const std::optional<Bound>& upper() const noexcept;
-};
-class Condition {
-public:
-    static Condition leaf(std::string property, Look, Test);
-    static Condition all_of(std::vector<Condition>);
-    static Condition any_of(std::vector<Condition>);
-    static Condition negation(Condition);
-    ConditionKind kind() const noexcept;
-    const std::string& property() const noexcept;           // of a leaf
-    const Look& look() const noexcept;
-    const Test& test() const noexcept;
-    const std::vector<Condition>& parts() const noexcept;   // of an inner node; one for a negation
-};
+// Condition, Look, Bound, Test and their kind tags are the Query-owned
+// types configured for Core's Value/Key interfaces and re-exported here.
+// Their complete required surface is specified in gyldan-query's proposed
+// interface (QRY-2); Core declares no separate condition classes.
+// Exact value/key-trait template spelling remains a provider API proposal.
 
 class QueryMetadata;                    // proposed owning view/schema result contract, CORE-146
 class QueryResult {

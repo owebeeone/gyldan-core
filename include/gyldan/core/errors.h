@@ -1,0 +1,93 @@
+// Model refusals (CORE-53). Stored byte damage remains base::Damaged.
+#pragma once
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include "gyldan/base/uuid.h"
+namespace gyldan::core {
+enum class KeyFault { unknown_instance, unknown_concept, unknown_property, unknown_change, missing_value };
+enum class ValueFault { wrong_value_kind, wrong_key_kind, invalid_key, empty_property_name,
+    unknown_property_type, invalid_version, inheritance_cycle, conflicting_definition, wrong_reference_target };
+enum class StateFault { number_exhausted, no_transaction, transaction_open, fixed_handle,
+    closed_handle, read_only, stale_after_io_failure, writer_busy, outcome_unknown, forked_session, rebuilding };
+namespace detail {
+inline std::string describe(KeyFault reason) {
+    switch (reason) {
+    case KeyFault::unknown_instance: { return "unknown instance"; }
+    case KeyFault::unknown_concept: { return "unknown concept"; }
+    case KeyFault::unknown_property: { return "unknown property"; }
+    case KeyFault::unknown_change: { return "unknown change"; }
+    case KeyFault::missing_value: { return "missing value"; }
+    }
+    return "missing requested entity";
+}
+inline std::string describe(ValueFault reason) {
+    switch (reason) {
+    case ValueFault::wrong_value_kind: { return "wrong value kind"; }
+    case ValueFault::wrong_key_kind: { return "wrong key kind"; }
+    case ValueFault::invalid_key: { return "invalid key"; }
+    case ValueFault::empty_property_name: { return "empty property name"; }
+    case ValueFault::unknown_property_type: { return "unknown property type"; }
+    case ValueFault::invalid_version: { return "empty or repeated ancestry in version"; }
+    case ValueFault::inheritance_cycle: { return "inheritance cycle"; }
+    case ValueFault::conflicting_definition: { return "conflicting definition"; }
+    case ValueFault::wrong_reference_target: { return "wrong reference target"; }
+    }
+    return "invalid model value";
+}
+inline std::string describe(StateFault reason) {
+    switch (reason) {
+    case StateFault::number_exhausted: { return "model number exhausted"; }
+    case StateFault::no_transaction: { return "no transaction"; }
+    case StateFault::transaction_open: { return "transaction already open"; }
+    case StateFault::fixed_handle: { return "fixed handle"; }
+    case StateFault::closed_handle: { return "closed handle"; }
+    case StateFault::read_only: { return "read only"; }
+    case StateFault::stale_after_io_failure: { return "session stale after I/O failure"; }
+    case StateFault::writer_busy: { return "writer busy"; }
+    case StateFault::outcome_unknown: { return "commit outcome unknown"; }
+    case StateFault::forked_session: { return "storage inherited across fork"; }
+    case StateFault::rebuilding: { return "backend rebuilding"; }
+    }
+    return "invalid model state";
+}
+} // namespace detail
+class KeyError : public std::runtime_error {
+public:
+    explicit KeyError(KeyFault reason) : std::runtime_error(detail::describe(reason)), reason_(reason) {}
+    KeyFault reason() const noexcept { return reason_; }
+private:
+    KeyFault reason_;
+};
+class ValueError : public std::invalid_argument {
+public:
+    explicit ValueError(ValueFault reason) : std::invalid_argument(detail::describe(reason)), reason_(reason) {}
+    ValueFault reason() const noexcept { return reason_; }
+private:
+    ValueFault reason_;
+};
+class StateError : public std::logic_error {
+public:
+    explicit StateError(StateFault reason) : std::logic_error(detail::describe(reason)), reason_(reason) {}
+    StateFault reason() const noexcept { return reason_; }
+private:
+    StateFault reason_;
+};
+class WriterBusy : public StateError {
+public:
+    WriterBusy() : StateError(StateFault::writer_busy) {}
+};
+class CommitOutcomeUnknown : public StateError {
+public:
+    CommitOutcomeUnknown(base::Uuid handle, base::Uuid transaction)
+        : StateError(StateFault::outcome_unknown), handle_(handle), transaction_(transaction) {}
+    const base::Uuid& handle() const noexcept { return handle_; }
+    const base::Uuid& transaction() const noexcept { return transaction_; }
+private:
+    base::Uuid handle_;
+    base::Uuid transaction_;
+};
+inline void require_property_name(std::string_view name) {
+    if (name.empty()) { throw ValueError(ValueFault::empty_property_name); }
+}
+} // namespace gyldan::core

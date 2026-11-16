@@ -1,6 +1,6 @@
 # gyldan-core design
 
-Status: 16 November 2026. First-build design, not an implemented API.
+Status: 17 November 2026. First-build design, not an implemented API.
 [Requirements](REQUIREMENTS.md) are authoritative. New API names, wire tags and
 semantic choices explicitly called proposals below remain design proposals;
 they are not changes to requirements. See the workspace
@@ -11,13 +11,19 @@ The query contracts implement Python requirements PY-27 and
 PY-37 through PY-41: explicit condition trees, eager builder validation and
 iteration-start views including a transaction's flushed object edits.
 
+The [foundation API](FOUNDATION_API.md) is implemented and
+[platform-validated](VALIDATION.md) as of 17 November: values, keys, numbers,
+logical identities, errors and builtins. Remaining interfaces in this design
+are not implemented by that slice.
+
 ## Responsibility and implementation boundary
 
 This repository defines the C++ database model, its abstract caller interface,
 the logical records that reproduce it, and tests that all implementations must
 pass. Its production dependencies are **gyldan-base** for UUIDs, bytes, typed
 quantities, byte-order operations and `Damaged`, and **gyldan-bigint** for
-arbitrary signed integers. The external `taut` tool defines and generates the
+arbitrary signed integers, and **gyldan-query** for the shared condition API
+and evaluation semantics. Query remains independent of core. The external `taut` tool defines and generates the
 record schema/types and deterministic CBOR codec required by CORE-75. Its
 minimal generated build integration must be verified before implementation
 relies on any undeclared runtime support. Core has no store, engine, filesystem, journal framing,
@@ -28,7 +34,8 @@ fixtures and local build/package metadata in this repository. Changing another
 repository or an external package requires separate coordination. This design
 task itself changes documentation only.
 
-Core owns meaning and serialization. Engine owns executing that meaning;
+Core owns the database model and logical serialization; Query owns condition
+representation and evaluation semantics. Engine executes these contracts;
 memory/shared own assembling concrete databases. Python owns conversion to the
 Python contract and generated object behavior. Test-only dependencies are
 gyldan-testing and GoogleTest; neither becomes part of the runtime interface.
@@ -43,7 +50,7 @@ umbrella header containing includes rather than implementation:
 | `identities.h`, `numbers.h` | Unit/transaction identities, change numbers, typed positions, read-version tokens; no stored pointer forms. |
 | `value.h`, `key.h` | Owning logical variants, normalization, equality, ordering and checked extraction. |
 | `definition.h`, `builtins.h` | Property-definition values and the finite bootstrap manifest. |
-| `condition.h` | Immutable condition tree values (CORE-41, CORE-120). Their meaning and exact numeric comparison are gyldan-query's (QRY-10 to QRY-15). |
+| `condition.h` | Re-exports/configures Query-owned immutable Condition, Look, Test, Bound and operator tags for Core values/keys (CORE-41, CORE-120). No duplicate AST. |
 | `errors.h` | Named error categories/reasons, distinct from byte damage. |
 | `handle.h`, `storage.h`, `cursor.h` | Public values and abstract implementation boundaries. |
 | `records.taut`, generated record headers, `record_codec.h` | One schema owns logical record/commit choice types and deterministic CBOR; core adapters enforce decode limits and named validation errors. |
@@ -359,7 +366,18 @@ a value/default read alone carries neither a target's complete schema nor
 its captured Version. No design may claim the required call count is met
 without accounting for those additional reads.
 
-Queries evaluate one immutable condition tree over one view. The candidate
+Queries directly use one Query-owned immutable condition tree over one view.
+Core exposes the configured Query types, rather than copying their enums or
+constructing a second tree. Query supplies a value/key-trait configuration so
+the same AST implementation can hold Core values and keys without including
+Core headers; exact template spelling remains proposed. Core retains ownership
+of model Value/Key identity and schema types. The current fixed Query value
+subset is not sufficient for this binding: bigint, explicit null, null/real
+references, keyed looks and safe stored-NaN handling must be supported before
+full integration is claimed. Query evaluation may read slots through a supplied
+reader; a per-candidate owning Record map is not required.
+
+Queries evaluate that tree over one captured view. The candidate
 sequence includes instances of descendant concepts and pending creations,
 deduplicated by UUID, with pending creations after committed instances
 (CORE-121). Ordering across layers and the relation to query order remain
@@ -388,7 +406,8 @@ Python predicate callback or object-layer filtering:
 A reference range is invalid. Python validates property names, operand types,
 reference ranges, generated-class identity and view provenance while building
 the tree, using the class's captured schema metadata and no store reads
-(PY-38). Core's immutable condition constructors validate structural shape, including
+(PY-38). The Query-owned immutable condition constructors exposed by Core
+validate structural shape, including
 CORE-49's immediate ValueError for entry(Key::none());
 engine additionally checks schema-dependent validity when executing a tree
 received directly through C++ or decoded from another caller. Neither layer
@@ -578,7 +597,7 @@ helpers or use the production record application algorithm.
 
 | Requirement | Design coverage | Acceptance check |
 | --- | --- | --- |
-| CORE-1, CORE-2 | Modules/public form; abstract handles | A client translation unit uses only core/base/bigint; two concrete backends run identical client code. |
+| CORE-1, CORE-2 | Modules/public form; abstract handles | A client translation unit uses only core/query and their declared dependencies; two concrete backends run identical client code. |
 | CORE-3 | Values/definitions; logical records | UUID/name addressing across normal calls, bootstrap aliases and replay. |
 | CORE-4, CORE-5 | Read identity and consistent pinning | Concurrent parent/child commits cannot create a mixed fixed view; old fixed values survive later commits; live calls advance. |
 | CORE-6, CORE-7 | Raw value and property metadata | Distinguish absence/null/null-reference and definition presence; requested value and available required/default metadata come from one state. Query schema packaging is covered separately by CORE-146. |
