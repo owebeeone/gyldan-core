@@ -2,7 +2,8 @@
 
 17 November 2026. The Core package now implements its foundation, shared Query
 binding, model-only provider API, owned query metadata/cursors, generated logical
-record/commit codec and reusable conformance suite. The concrete database is
+record/commit codec and reusable conformance suite. The [package validation](PACKAGE_VALIDATION.md) records 50 checks across all
+15 GCI configurations (750 CTest executions). The concrete database is
 implemented by Engine and the Memory/Shared assemblies, not by Core.
 
 | Area | Delivered | Acceptance boundary |

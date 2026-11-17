@@ -16,7 +16,8 @@ Concrete database behavior belongs to Engine/Memory/Shared.
 See the [provider API](dev-docs/PROVIDER_API.md),
 [record encoding](dev-docs/RECORD_ENCODING.md),
 [Query binding](dev-docs/QUERY_BINDING_API.md) and
-[implementation status](dev-docs/IMPLEMENTATION_STATUS.md).
+[implementation status](dev-docs/IMPLEMENTATION_STATUS.md) and
+[package platform validation](dev-docs/PACKAGE_VALIDATION.md).
 
 ```cpp
 #include <gyldan/core/core.h>
