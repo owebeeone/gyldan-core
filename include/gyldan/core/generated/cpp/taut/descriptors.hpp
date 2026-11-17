@@ -189,8 +189,8 @@ struct SchemaDescriptor {
       ReadOnlyRange<const EnumDescriptor& (*)() noexcept> enum_values,Options declared,Options effective)
     : descriptor_contract_version(descriptor),ir_version(ir),identity(name),messages(message_values),enums(enum_values),options(declared),effective_options(effective),
       frozen_(descriptor_detail::frozen_text(name)+descriptor_detail::frozen_options(declared)+descriptor_detail::frozen_options(effective)) {
-      for(auto accessor:message_values)if(accessor)++frozen_;
-      for(auto accessor:enum_values)if(accessor)++frozen_;
+      for(auto accessor:message_values){static_cast<void>(accessor);++frozen_;}
+      for(auto accessor:enum_values){static_cast<void>(accessor);++frozen_;}
     }
 private:
   std::uint64_t frozen_;
@@ -226,7 +226,7 @@ struct SchemaBinding {
   const ReadOnlyRange<FieldBinding> fields;
   const SchemaDescriptor& (*const schema)() noexcept;
   consteval SchemaBinding(const MessageDescriptor& (*description)() noexcept,ReadOnlyRange<FieldBinding> accessors,const SchemaDescriptor& (*registry)() noexcept)
-    : descriptor(description),fields(accessors),schema(registry),count_(0) {for(const auto& field:accessors)if(field.read)++count_;}
+    : descriptor(description),fields(accessors),schema(registry),count_(0) {for(const auto& field:accessors){const auto read=field.read;static_cast<void>(read);++count_;}}
 private:
   std::size_t count_;
 };

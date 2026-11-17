@@ -29,3 +29,16 @@ add_test(NAME CoreQuery.NumericOracle COMMAND ${Python3_EXECUTABLE}
 
 add_test(NAME Records.FrozenGeneratedSources COMMAND ${Python3_EXECUTABLE}
     ${PROJECT_SOURCE_DIR}/tools/regenerate_records.py --manifest-only)
+
+set(metadata_generator -G "${CMAKE_GENERATOR}")
+if(CMAKE_GENERATOR_PLATFORM)
+    list(APPEND metadata_generator -A "${CMAKE_GENERATOR_PLATFORM}")
+endif()
+if(CMAKE_GENERATOR_TOOLSET)
+    list(APPEND metadata_generator -T "${CMAKE_GENERATOR_TOOLSET}")
+endif()
+add_test(NAME Records.ConstantMetadataStorage COMMAND ${CMAKE_COMMAND}
+    -S ${CMAKE_CURRENT_SOURCE_DIR}/metadata -B ${CMAKE_CURRENT_BINARY_DIR}/metadata
+    ${metadata_generator} "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+    "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}" "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
+    "-DTAUT_INCLUDE=${PROJECT_SOURCE_DIR}/include/gyldan/core/generated/cpp")

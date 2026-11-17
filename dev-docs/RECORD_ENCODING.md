@@ -98,8 +98,12 @@ python tools/regenerate_records.py --check
 uv run --no-project --with taut-proto==0.12.0 python tools/generate_wire_fixture.py --check
 ```
 
-The regeneration script invokes pinned `uvx`, applies the documented recursive-type portability patch, compares every source
-byte and checks `schema/generated.sha256.json`. Generator manifests containing
+The regeneration script invokes pinned `uvx`, normalizes runtime resources to LF,
+applies the [documented portability patches](../third-party/TAUT_PORTABILITY.md),
+compares every source byte and checks `schema/generated.sha256.json`. The patches
+cover recursive CBOR type completion and GCC UBSan constant callback storage;
+they leave the public API, wire format and runtime validation unchanged.
+Generator manifests containing
 local output paths are ignored and excluded from installation. The manifest
 consistency check runs with standard-library Python in CTest; rebuilding with
 Taut is not required by consumers or remote test machines.

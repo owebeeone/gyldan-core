@@ -29,7 +29,9 @@ if __name__ == '__main__':
             if not source.is_file() or source.suffix not in {'.hpp','.cpp'}:
                 continue
             target=OUTPUT/source.relative_to(folder)
-            data=source.read_bytes()
+            # Runtime resources can carry platform-dependent CRLF; the repository
+            # and frozen source hashes use LF on every generation host.
+            data=source.read_bytes().replace(b'\r\n',b'\n')
             if source.name=='cbor.hpp':
                 # Clang 18/libstdc++15 needs the recursive type complete before
                 # defaulting its special members. No wire/runtime semantics change.
@@ -53,6 +55,32 @@ if __name__ == '__main__':
                 patch=''.join(difflib.unified_diff(data.decode('utf-8').splitlines(True),
                     text.splitlines(True),fromfile='a/taut/cbor.hpp',tofile='b/taut/cbor.hpp'))
                 patch_path=ROOT/'third-party/taut-cbor-recursive-type.patch'
+                if args.check:
+                    assert patch_path.read_text(encoding='utf-8')==patch,'vendor patch differs'
+                else:
+                    patch_path.write_text(patch,encoding='utf-8',newline='\n')
+                data=text.encode('utf-8')
+            if source.name=='descriptors.hpp':
+                # GCC 14 UBSan cannot constant-evaluate null comparisons with
+                # later-defined callbacks. Copy each pointer to freeze its backing
+                # storage; the private seals need only count slots, including null
+                # virtual-field slots. Runtime check_binding still validates them.
+                text=data.decode('utf-8')
+                replacements={
+                    'for(auto accessor:message_values)if(accessor)++frozen_;':
+                    'for(auto accessor:message_values){static_cast<void>(accessor);++frozen_;}',
+                    'for(auto accessor:enum_values)if(accessor)++frozen_;':
+                    'for(auto accessor:enum_values){static_cast<void>(accessor);++frozen_;}',
+                    'for(const auto& field:accessors)if(field.read)++count_;':
+                    'for(const auto& field:accessors){const auto read=field.read;static_cast<void>(read);++count_;}',
+                }
+                for before,after in replacements.items():
+                    assert text.count(before)==1,'descriptor patch context changed'
+                    text=text.replace(before,after)
+                import difflib
+                patch=''.join(difflib.unified_diff(data.decode('utf-8').splitlines(True),
+                    text.splitlines(True),fromfile='a/taut/descriptors.hpp',tofile='b/taut/descriptors.hpp'))
+                patch_path=ROOT/'third-party/taut-descriptor-constant-storage.patch'
                 if args.check:
                     assert patch_path.read_text(encoding='utf-8')==patch,'vendor patch differs'
                 else:
