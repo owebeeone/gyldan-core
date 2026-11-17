@@ -48,6 +48,35 @@ TYPED_TEST_P(CoreConformance, BuiltinsAndRootIdentitySurviveReopen) {
     EXPECT_EQ(after.database_uuid(),logical);
     EXPECT_EQ(after.version(),version);
 }
+TYPED_TEST_P(CoreConformance, BootstrapNumberingAndIndependentChildChanges) {
+    auto storage = this->world.create();
+    auto root = storage->get_handle("main");
+    const auto bootstrap = root.version();
+    ASSERT_EQ(bootstrap.layers().size(), 1U);
+    EXPECT_EQ(bootstrap.layers().front().change, ChangeNumber::first());
+    root.start_transaction();
+    EXPECT_EQ(root.commit(), ChangeNumber::first());
+    EXPECT_EQ(root.version(), bootstrap);
+    root.start_transaction();
+    root.set_store("bootstrap-numbering-probe", Key::none(), Value::boolean(true));
+    EXPECT_EQ(root.commit(), ChangeNumber::first().next());
+    const auto fixed = root.at(ChangeNumber::first());
+    EXPECT_EQ(fixed.find_concept("concept"), builtins::concept_id);
+    EXPECT_EQ(fixed.find_concept("property"), builtins::property_id);
+    EXPECT_FALSE(fixed.try_get_store("bootstrap-numbering-probe"));
+    auto child = root.create_handle(HandleMode::cow);
+    EXPECT_EQ(child.version().layers().front().change, ChangeNumber::before_first());
+    EXPECT_EQ(child.find_concept("concept"), builtins::concept_id);
+    child.start_transaction();
+    child.set_store("child-probe", Key::none(), Value::boolean(true));
+    EXPECT_EQ(child.commit(), ChangeNumber::first());
+    EXPECT_EQ(root.version().layers().front().change, ChangeNumber::first().next());
+    storage.reset();
+    auto reopened = this->world.reopen();
+    auto after = reopened->get_handle("main");
+    EXPECT_EQ(after.version().layers().front().change, ChangeNumber::first().next());
+    EXPECT_EQ(after.at(ChangeNumber::first()).version(), bootstrap);
+}
 TYPED_TEST_P(CoreConformance, TransactionRefusalsRollbackAndNoChangeCommit) {
     auto storage=this->world.create();auto h=storage->get_handle("main");const auto fixture=populate(h);
     EXPECT_THROW((void)h.commit(),StateError);
@@ -211,6 +240,7 @@ TYPED_TEST_P(CoreConformance, LongRandomRunMatchesSmallIndependentMapAcrossReope
     }
 }
 REGISTER_TYPED_TEST_SUITE_P(CoreConformance, BuiltinsAndRootIdentitySurviveReopen,
+    BootstrapNumberingAndIndependentChildChanges,
     TransactionRefusalsRollbackAndNoChangeCommit, RawAbsenceNullAndRemovedDefinition,
     FixedViewsOwnTheirVersionAndDoNotSeePendingWrites, OverlayAndCowReadOnePropertyAtATime,
     IndependentHandleWritersAndSharedHandleCopies, StorePropertiesAreLocalHistoricalAndReopenable,

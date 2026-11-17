@@ -1,5 +1,10 @@
 # macOS core probe and query integration review
 
+Historical note: bootstrap numbering was subsequently resolved on 17 November
+2026 as ordinary recorded root change 1; see CORE-77 and decision 5 in
+[requirements](REQUIREMENTS.md). The inspection findings below retain their
+original date and do not reopen that decision.
+
 16 November 2026. Static inspection against the current core requirements and
 design, and the current query requirements, design and headers. This is an
 implementation-readiness assessment, not a conformance run or a design freeze.

@@ -621,8 +621,17 @@ either.
   that makes its root, with a transaction on the root that creates the
   built-in concepts and definitions by ordinary records. A replay makes them
   from those records, so a database's records do not depend on what the code
-  reading them would make. A built-in definition that gyldan gains later
-  reaches an older database by an ordinary transaction.
+  reading them would make. This bootstrap is the root's first numbered
+  change, change 1. Root creation itself remains unnumbered (CORE-65).
+  The first root request returns only after bootstrap completes; its initial
+  ready version reports local change 1. The first caller transaction that
+  changes the root commits as change 2; a no-change transaction returns the
+  current number under CORE-78. Child handles inherit the built-ins through
+  their captured ancestry and perform no separate bootstrap; their local
+  change numbers remain independent (CORE-130).
+  A built-in definition that gyldan gains later reaches an older database by
+  an ordinary transaction. Replay applies the recorded builtin operations;
+  it does not regenerate them from the current manifest.
 - **CORE-75.** Records and commits are defined in one schema of `taut`, a
   tool from outside gyldan, and their bytes are that schema's deterministic
   CBOR encoding (RFC 8949, section 4.2), so one record has one form. The C++ types of the records are
@@ -1088,11 +1097,12 @@ Decisions that go with them, to be made then:
    If it does not, a merge can bring two concepts with one name into the
    parent, against CORE-86, and a lookup by name must then say which it
    finds. If it does, a merge can be refused for what it carries.
-5. **The change number of the transaction that creates the built-in
-   concepts and definitions** (CORE-77). Either it is the root's first
-   change, so that a caller's first commit on the root is its second; or it
-   takes the number a root has before its first change, so that a caller's
-   first commit is the first.
+5. **Resolved: bootstrap is root change 1** (CORE-77), agreed 17 November
+   2026. Root creation remains unnumbered; the ordinary recorded bootstrap
+   transaction takes change 1, and the first changing caller commit takes
+   change 2. The root is ready for callers only after bootstrap succeeds.
+   This supersedes the change-0/direct-unjournalled-baseline alternative.
+   This item retains its number so references to decision 5 remain stable.
 6. **Whether an instance can be deleted,** and what its history then shows.
    The interface has no call for it.
 7. **Which calls on a handle and a storage may be made from several threads

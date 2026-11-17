@@ -48,9 +48,13 @@ an absent optional lookup to `unknown_concept`. No property gathering is added.
 materializes a default. Providers perform mutation validation atomically.
 
 History APIs retain layer-qualified changes and do not invent a global order.
-Unsettled cross-layer history, merge/schema, bootstrap numbering and listing
-ordering policies remain the open decisions in REQUIREMENTS.md. The API can
-express their results without selecting a policy here.
+Unsettled cross-layer history, merge/schema and listing ordering policies
+remain the open decisions in REQUIREMENTS.md. Bootstrap numbering is settled:
+root creation is unnumbered, the recorded builtin transaction commits as root
+change 1, and the ready root is returned only afterward. A changing user
+transaction then commits as change 2; no-change commits return the current
+number. Children inherit built-ins without a separate local bootstrap. The API
+expresses the remaining open policies without selecting them here.
 
 `Storage::transaction_outcome(handle, transaction)` is diagnostic only. Its
 provider must have sufficient evidence before reporting non-commit, preserve
@@ -99,7 +103,8 @@ INSTANTIATE_TYPED_TEST_SUITE_P(Backends, CoreConformance, Worlds);
 }
 ```
 
-The 14 registered cases cover bootstrap/reopen identity, transaction refusals,
+The 15 registered cases cover bootstrap/reopen identity, root change-1 bootstrap,
+first changing user commit 2, independent child numbering, transaction refusals,
 rollback/no-change commits, raw absence/null and detached definitions, fixed
 views, overlay/COW visibility, independent writers, store property locality,
 query membership/metadata capture including rolled-back pending creations,

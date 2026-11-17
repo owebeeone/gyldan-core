@@ -32,8 +32,10 @@ PropertyDefinition is the owning full metadata DTO described by the design,
 rather than the older proposed attachment-only pair in the requirements sketch.
 It imposes no unresolved attachment-name, merge or reference-target policy.
 Version construction refuses empty or repeated layers but cannot validate a
-backend's ancestry, existence or causal historical rules. No bootstrap counter,
-instance deletion, threading, merge, or cross-layer listing policy is decided.
+backend's ancestry, existence or causal historical rules. The builtin helpers
+assign no counters; provider bootstrap commits as root change 1 under CORE-77.
+Instance deletion, threading, merge and cross-layer listing policies are not
+chosen by these foundation helpers.
 
 Float value identity is bit identity; key real identity normalizes signed zero
 and rejects NaN. Predicate numeric comparison belongs to Query, including its

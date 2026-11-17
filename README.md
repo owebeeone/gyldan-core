@@ -43,8 +43,10 @@ policy, not a promise of Python Unicode interoperability. Runtime hash adapters
 are not a persistent encoding; bigint hashing/export can allocate.
 
 The built-in manifest exports 13 logical instances: two concepts and 11 shared
-property definitions. It applies no storage operations and chooses no bootstrap
-change number. `Version` validates only nonempty, unrepeated ordered layers;
+property definitions. The manifest helper applies no storage operations or
+numbering itself; providers record its installation as root change 1 under
+CORE-77. The first changing user commit is then root change 2.
+`Version` validates only nonempty, unrepeated ordered layers;
 existence, real ancestry and allowed historical combinations require a backend.
 No cross-layer ordering is invented.
 

@@ -8,6 +8,7 @@ struct CompileWorld {
 };
 static_assert(ConformanceWorld<CompileWorld>);
 template class gtest_suite_CoreConformance_::BuiltinsAndRootIdentitySurviveReopen<CompileWorld>;
+template class gtest_suite_CoreConformance_::BootstrapNumberingAndIndependentChildChanges<CompileWorld>;
 template class gtest_suite_CoreConformance_::TransactionRefusalsRollbackAndNoChangeCommit<CompileWorld>;
 template class gtest_suite_CoreConformance_::RawAbsenceNullAndRemovedDefinition<CompileWorld>;
 template class gtest_suite_CoreConformance_::FixedViewsOwnTheirVersionAndDoNotSeePendingWrites<CompileWorld>;

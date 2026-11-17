@@ -145,6 +145,17 @@ are created by the same logical create/set operations. Bootstrap application
 has a narrowly scoped validation mode for the mutually referring initial
 concepts, then validates the complete graph before it becomes visible.
 
+Bootstrap numbering is settled by CORE-77 and resolved decision 5: the root
+lifecycle operation is unnumbered, followed by an ordinary recorded bootstrap
+transaction committing as root change 1. Prepare and validate the complete
+builtin graph before the first root request succeeds. The ready root reports
+change 1; the first changing user commit takes change 2, and a no-change user
+commit returns the unchanged number. Bootstrap failure exposes no ready,
+partially initialized root. Recovery/replay uses the recorded create/set
+operations and their committed change, not an unjournalled manifest baseline.
+Child layers inherit the built-ins without bootstrapping or consuming a local
+change. This does not select a new cross-layer history/listing policy.
+
 The fixed UUIDs and complete bootstrap values are already specified by
 CORE-92/93 and the requirements' builtin tables. Export those exact fixtures
 for engine and Python tests; do not choose another namespace or regenerate
@@ -155,8 +166,9 @@ The bootstrap also includes `python_name`, `shape`, `element_type` and
 `value_type` exactly as listed in CORE-93. The database stores these ordinary
 metadata values but does not evaluate generator semantics. Python consumes
 them without installing a second conflicting builtin extension. This adds no
-generator dependency to the core runtime. Bootstrap change numbering remains
-requirement open decision 5; fixtures must not silently choose that policy.
+generator dependency to the core runtime. Builtin fixtures supply logical
+objects only; the provider records their installation as root change 1 under
+CORE-77 rather than assigning numbers inside the manifest helper.
 
 ## Handles, views and transaction state
 
@@ -180,8 +192,8 @@ The first root request names and creates the root under CORE-20/24 and
 ENG-81; subsequent requests use that name and refuse another. Physical database
 identity and any precreated files do not imply a model root already named
 `main`. A read-only existing database never creates a missing root as a side
-effect. Core's bootstrap numbering choice remains open; a design cannot
-silently reserve a numbered change for it.
+effect. The root's ordinary recorded bootstrap is change 1 (CORE-77); the
+first successful root request sees that complete committed state.
 
 `version()` returns the complete `Version` of CORE-131/135/137: the handle
 UUID and local change for every layer in the captured chain. Python
@@ -521,7 +533,8 @@ as required by CORE-74; this logical table does not duplicate framing fields
 inside every record. Root, child and close commit without consuming a change
 number. Their commit metadata still records where each falls among the
 numbered changes; child creation records its parent creation Version.
-Bootstrap is a separate ordinary transaction after the root record.
+Bootstrap is a separate ordinary transaction after the root record, committing
+as root change 1; it is not an unjournalled change-0 baseline.
 A merge has no begin record. Record accepted mutation calls as they occur
 (CORE-68); later rollback leaves those records unapplied. A no-change
 transaction ends as journal rollback and returns the unchanged local number.
@@ -717,7 +730,7 @@ See the workspace [design rationale](../../dev-docs/DESIGN_RATIONALE.md) for
 related cross-component reasoning.
 
 Remaining handshakes include the proposed history ordering/reopening API,
-float-value identity, bootstrap numbering, ambiguous merge/schema policies
+float-value identity, ambiguous merge/schema policies
 listed in the requirements, and the generated taut integration. Builtin UUIDs,
 bootstrap metadata, numeric query comparison and record encoding semantics are
 already specified and must not be reopened as arbitrary design choices. Owners are core with engine/core-py/Python
