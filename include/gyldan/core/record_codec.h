@@ -290,7 +290,23 @@ public:
         state->wire = std::move(result.value);
         return RecordDocument(std::move(state));
     }
-    static RecordDocument from_wire(const Wire& wire, const DecodeLimits& limits = {}) { return decode(record_detail::bytes(wire), limits); }
+    // Trusted construction has already materialized its fields. Derive traversal
+    // budgets from the actual owned encoding instead of imposing untrusted-input
+    // defaults as model value/transaction caps. Every CBOR item needs a byte.
+    static RecordDocument from_wire(const Wire& wire) {
+        auto bytes = record_detail::bytes(wire);
+        static_assert(sizeof(std::size_t) <= sizeof(std::uint64_t));
+        const auto count = static_cast<std::uint64_t>(bytes.size());
+        DecodeLimits structural;
+        structural.record_bytes = base::ByteCount::bytes(count);
+        structural.string_bytes = base::ByteCount::bytes(count);
+        structural.elements = NumericCodec::from_external<ElementLimit>(count);
+        return decode(bytes, structural);
+    }
+    // An explicitly supplied budget still applies to trusted construction.
+    static RecordDocument from_wire(const Wire& wire, const DecodeLimits& limits) {
+        return decode(record_detail::bytes(wire), limits);
+    }
     const Wire& wire() const & { return state().wire; }
     const RecordBytes& encoded() const & { return state().bytes; }
     const Wire& wire() const && = delete;

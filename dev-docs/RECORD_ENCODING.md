@@ -67,7 +67,16 @@ wire/encoded data is rejected on temporary documents at compile time.
 conversions for replay adapters.
 
 `encode` returns owned bytes; `decode_record` and `decode_commit` return owned
-documents. `DecodeLimits` independently bounds total input, byte-string length,
+documents. Their default `DecodeLimits` are budgets for untrusted input, not
+model/provider limits. Trusted `from_wire(wire)` and the `Records`/`Commits`
+factories derive total-byte, string-byte and element budgets from the actual
+materialized encoding, retaining structural/semantic/canonical checks and the
+schema's depth bound. They impose no additional numerical value or transaction
+size cap. `from_wire(wire, explicit_limits)` still enforces a caller's supplied
+budget. Replay of larger valid records must supply its justified admission
+budget explicitly; untrusted defaults are never widened globally.
+
+`DecodeLimits` independently bounds total input, byte-string length,
 total CBOR elements and nesting depth. An allocation-free structural pass
 checks lengths and limits before copying input or invoking Taut's tree decoder.
 Depth is capped at the external runtime's supported 32; maps are bounded by the

@@ -1,6 +1,7 @@
 #include <gyldan/core/core.h>
 #include <gyldan/testing/reason.h>
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <limits>
@@ -56,6 +57,49 @@ TEST(Records, OwningFactoriesPreserveEveryValueAndKeyAndSurviveMoves) {
             EXPECT_EQ(c::encode(copy),c::encode(original));
         }
     }
+}
+TEST(Records, TrustedFactoriesExceedDefaultRecordAndStringBudgets) {
+    const auto payload = c::Value::string(std::string(17U * 1024U * 1024U, 'x'));
+    const auto record = c::Records::set({id(), "large", c::Key::none()}, payload);
+    ASSERT_TRUE(record.wire().set->value.text);
+    EXPECT_EQ(record.wire().set->value.text->size(), payload.as_string().size());
+    EXPECT_TRUE(*record.wire().set->value.text == payload.as_string());
+    EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason, [&] {
+        (void)c::decode_record(record.encoded());
+    }), gyldan::base::Damage::invalid_value);
+    c::DecodeLimits wider_record;
+    wider_record.record_bytes = gyldan::base::ByteCount::mebibytes(32);
+    EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason, [&] {
+        (void)c::decode_record(record.encoded(), wider_record);
+    }), gyldan::base::Damage::invalid_value);
+    wider_record.string_bytes = gyldan::base::ByteCount::mebibytes(32);
+    const auto decoded = c::decode_record(record.encoded(), wider_record);
+    EXPECT_TRUE(decoded.encoded() == record.encoded());
+    const auto small = c::Records::root(id(), "main");
+    c::DecodeLimits tiny;
+    tiny.record_bytes = gyldan::base::ByteCount::bytes(1);
+    EXPECT_THROW((void)c::Record::from_wire(small.wire(), tiny), gyldan::base::Damaged);
+}
+TEST(Records, TrustedCommitFactoryExceedsDefaultElementBudget) {
+    std::vector<c::ReplayDecision> decisions;
+    decisions.reserve(100001);
+    auto operation = c::OperationNumber::first();
+    for (unsigned i = 0; i < 100001U; ++i) {
+        decisions.push_back({operation, c::ReplayEffect::effective});
+        operation = operation.next();
+    }
+    const auto commit = c::Commits::make(c::ChangeNumber::first(), c::ChangeNumber::before_first(), decisions, {});
+    EXPECT_EQ(commit.wire().decisions.size(), decisions.size());
+    EXPECT_FALSE(commit.wire().decisions.back().operation.is_negative());
+    EXPECT_TRUE(std::ranges::equal(commit.wire().decisions.back().operation.argument(),
+        std::array<std::uint8_t, 3>{0x01, 0x86, 0xa1}));
+    EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason, [&] {
+        (void)c::decode_commit(commit.encoded());
+    }), gyldan::base::Damage::invalid_value);
+    c::DecodeLimits wider_elements;
+    wider_elements.elements = c::NumericCodec::from_external<c::ElementLimit>(1000000);
+    const auto decoded = c::decode_commit(commit.encoded(), wider_elements);
+    EXPECT_TRUE(decoded.encoded() == commit.encoded());
 }
 TEST(Records, EveryRecordFactoryAndLifecyclePosition) {
     const auto child=c::builtins::property_id;
