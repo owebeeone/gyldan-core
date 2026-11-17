@@ -174,7 +174,10 @@ template <class Traits> class BasicHandle {
     handle_type snapshot(SnapshotState state = SnapshotState::visible) const {
         return provider().snapshot(state);
     }
-    handle_type ancestor(const Uuid &handle) const { return provider().ancestor(handle); }
+
+    handle_type ancestor(const Uuid &handle) const {
+        return provider().ancestor(handle);
+    }
 
     handle_type create_handle(HandleMode mode) {
         return provider().create_handle(mode);
