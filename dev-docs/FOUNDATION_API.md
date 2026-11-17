@@ -45,7 +45,9 @@ still open. Hashes of large integers may allocate for their exported value.
 The build now links Base, BigInt and Query. The [shared condition binding](QUERY_BINDING_API.md)
 adds configured Query aliases, Core-facing factories, exact numeric predicate
 comparison and named error translation without another AST or evaluator.
-Record generation/CBOR and all concrete database APIs remain outside this slice.
+The later [provider API](PROVIDER_API.md) and [record codec](RECORD_ENCODING.md)
+are now implemented separately from this original foundation slice. Concrete
+database behavior remains outside Core.
 
 The portable `fixtures/builtins.v1.json` fixture is derived from CORE-92/93 and
 checked against the compiled tables by a test-only exporter and a standard-library

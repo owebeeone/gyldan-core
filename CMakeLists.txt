@@ -30,23 +30,36 @@ endfunction()
 core_dependency(gyldan-base gyldan::base GYLDAN_BASE)
 core_dependency(gyldan-bigint gyldan::bigint GYLDAN_BIGINT)
 core_dependency(gyldan-query gyldan::query GYLDAN_QUERY)
+# Taut requires one compiled foundation owner; Core's adapters stay header-only.
+add_library(gyldan_core_taut STATIC include/gyldan/core/generated/cpp/foundation.cpp)
+set_target_properties(gyldan_core_taut PROPERTIES EXPORT_NAME taut_foundation POSITION_INDEPENDENT_CODE ON)
+target_compile_features(gyldan_core_taut PUBLIC cxx_std_23)
+target_include_directories(gyldan_core_taut SYSTEM PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/gyldan/core/generated>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/gyldan/core/generated>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/gyldan/core/generated/cpp>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/gyldan/core/generated/cpp>)
 add_library(gyldan_core INTERFACE)
 add_library(gyldan::core ALIAS gyldan_core)
 set_target_properties(gyldan_core PROPERTIES EXPORT_NAME core)
 target_compile_features(gyldan_core INTERFACE cxx_std_23)
 target_include_directories(gyldan_core INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(gyldan_core INTERFACE gyldan::base gyldan::bigint gyldan::query)
+target_link_libraries(gyldan_core INTERFACE gyldan::base gyldan::bigint gyldan::query gyldan_core_taut)
 if(GYLDAN_CORE_INSTALL)
     set(package_dir ${CMAKE_INSTALL_DATADIR}/cmake/gyldan-core)
-    install(TARGETS gyldan_core EXPORT gyldan-core-targets)
-    install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(TARGETS gyldan_core gyldan_core_taut EXPORT gyldan-core-targets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        PATTERN ".taut-*.json" EXCLUDE PATTERN "*.cpp" EXCLUDE)
+    install(FILES schema/records.taut.py fixtures/records.v1.tsv DESTINATION ${CMAKE_INSTALL_DATADIR}/gyldan-core)
+    install(FILES third-party/TAUT_LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/gyldan-core/licenses)
     install(FILES fixtures/builtins.v1.json DESTINATION ${CMAKE_INSTALL_DATADIR}/gyldan-core)
     install(EXPORT gyldan-core-targets NAMESPACE gyldan:: DESTINATION ${package_dir})
     configure_package_config_file(cmake/gyldan-core-config.cmake.in
         ${PROJECT_BINARY_DIR}/gyldan-core-config.cmake INSTALL_DESTINATION ${package_dir})
     write_basic_package_version_file(${PROJECT_BINARY_DIR}/gyldan-core-config-version.cmake
-        COMPATIBILITY SameMinorVersion ARCH_INDEPENDENT)
+        COMPATIBILITY SameMinorVersion)
     install(FILES ${PROJECT_BINARY_DIR}/gyldan-core-config.cmake ${PROJECT_BINARY_DIR}/gyldan-core-config-version.cmake
         DESTINATION ${package_dir})
 endif()

@@ -1,17 +1,22 @@
 # gyldan-core
 
-Header-only C++23 model foundation: owning values and keys, typed quantities,
+C++23 model API and logical record package: owning values and keys, typed quantities,
 logical UUID/version coordinates, named model errors and the exact built-in
 concept/definition fixtures. The language-neutral `fixtures/builtins.v1.json`
 is installed under `share/gyldan-core` and checked against the C++ manifest. Target: `gyldan::core`; umbrella:
 `<gyldan/core/core.h>`.
 
 Core depends on gyldan-base, gyldan-bigint and gyldan-query. It re-exports
-Query's condition types configured for Core's full value/key domain, with
-Core-facing factories and named error translation. Handles, transactions,
-persistence, generated record codecs and database conformance remain pending.
-See the [binding API](dev-docs/QUERY_BINDING_API.md) and
-[platform validation](dev-docs/QUERY_BINDING_VALIDATION.md).
+Query's configured condition types, supplies owning storage/handle facades and
+abstract provider seams, captured cursor metadata, generated logical record
+codecs and reusable provider conformance tests. Its own code is header-only;
+Taut's generated runtime has one small compiled foundation owner linked by CMake.
+Concrete database behavior belongs to Engine/Memory/Shared.
+
+See the [provider API](dev-docs/PROVIDER_API.md),
+[record encoding](dev-docs/RECORD_ENCODING.md),
+[Query binding](dev-docs/QUERY_BINDING_API.md) and
+[implementation status](dev-docs/IMPLEMENTATION_STATUS.md).
 
 ```cpp
 #include <gyldan/core/core.h>

@@ -1,0 +1,10 @@
+{
+  "include/gyldan/core/generated/cpp/api.hpp": "cd649c5ac69056f17819a4ccdca420c244bced6959eca820861adc566e8430d3",
+  "include/gyldan/core/generated/cpp/foundation.cpp": "ac2f1fa3fbe27c40af95b8528f4a4c0a8abd2bb80b551c5e715623d572e0eee2",
+  "include/gyldan/core/generated/cpp/taut/cbor.hpp": "592a969e8e7d0cbd7f214d54d50d26ebc149e535738e6aa8f18548f71387ea34",
+  "include/gyldan/core/generated/cpp/taut/descriptors.hpp": "c809913b5c36dfd968527e80b2e313fa079698743a433968881d85a47609cb00",
+  "include/gyldan/core/generated/cpp/taut/ext.hpp": "db45f51e1018706cfa61466b69e51177e192e29c64ebfaec4be6e2a83be33b66",
+  "include/gyldan/core/generated/cpp/taut/foundation.hpp": "f65eac9452ea2e76e9e8cc9554490f8c81e8d7cd2e093d7401d361db0f1c782b",
+  "include/gyldan/core/generated/cpp/taut/reports.hpp": "c60ecfdb93f7029e35b155d69a19f190159fb8b08463d4aec366d843c42a12d1",
+  "schema/records.taut.py": "778e83f0e8897b57f2acf87ebed55696094ca6d1a26c36fb2607bb32db2d6e6f"
+}

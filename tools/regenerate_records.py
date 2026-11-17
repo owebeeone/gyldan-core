@@ -1,0 +1,70 @@
+"""Regenerate Core's schema output with the pinned external compiler."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT/'include/gyldan/core/generated'
+SCHEMA = ROOT/'schema/records.taut.py'
+MANIFEST = ROOT/'schema/generated.sha256.json'
+
+def fingerprints():
+    paths=[SCHEMA,*sorted(p for p in OUTPUT.rglob('*') if p.is_file() and p.suffix in {'.hpp','.cpp'})]
+    return {p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+
+if __name__ == '__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check',action='store_true')
+    parser.add_argument('--manifest-only',action='store_true',help='check the frozen hashes without invoking Taut')
+    args=parser.parse_args()
+    if args.manifest_only:
+        assert json.loads(MANIFEST.read_text(encoding='utf-8'))==fingerprints(),'schema/generated source changed without regeneration'
+        raise SystemExit(0)
+    with tempfile.TemporaryDirectory(prefix='core-taut-') as folder:
+        subprocess.run(['uvx','--from','taut-proto==0.12.0','tautc','gen',str(SCHEMA),
+            '--lang','cpp','--out',folder,'--runtime','source','--api-only'],check=True,capture_output=True)
+        for source in Path(folder).rglob('*'):
+            if not source.is_file() or source.suffix not in {'.hpp','.cpp'}:
+                continue
+            target=OUTPUT/source.relative_to(folder)
+            data=source.read_bytes()
+            if source.name=='cbor.hpp':
+                # Clang 18/libstdc++15 needs the recursive type complete before
+                # defaulting its special members. No wire/runtime semantics change.
+                text=data.decode('utf-8')
+                assert text.count('struct Cbor {\n')==1
+                text=text.replace('std::vector<std::pair<long long, Cbor>> map{};',
+                                  'std::vector<std::pair<long long, Cbor>> map;')
+                text=text.replace('struct Cbor {\n', 'struct Cbor {\n'
+                    '    constexpr Cbor();\n    constexpr ~Cbor();\n'
+                    '    constexpr Cbor(const Cbor&);\n    constexpr Cbor(Cbor&&) noexcept;\n'
+                    '    constexpr Cbor& operator=(const Cbor&);\n'
+                    '    constexpr Cbor& operator=(Cbor&&) noexcept;\n')
+                text=text.replace('\nnamespace cbor_detail {\n',
+                    '\nconstexpr Cbor::Cbor() = default;\nconstexpr Cbor::~Cbor() = default;\n'
+                    'constexpr Cbor::Cbor(const Cbor&) = default;\n'
+                    'constexpr Cbor::Cbor(Cbor&&) noexcept = default;\n'
+                    'constexpr Cbor& Cbor::operator=(const Cbor&) = default;\n'
+                    'constexpr Cbor& Cbor::operator=(Cbor&&) noexcept = default;\n'
+                    '\nnamespace cbor_detail {\n')
+                import difflib
+                patch=''.join(difflib.unified_diff(data.decode('utf-8').splitlines(True),
+                    text.splitlines(True),fromfile='a/taut/cbor.hpp',tofile='b/taut/cbor.hpp'))
+                patch_path=ROOT/'third-party/taut-cbor-recursive-type.patch'
+                if args.check:
+                    assert patch_path.read_text(encoding='utf-8')==patch,'vendor patch differs'
+                else:
+                    patch_path.write_text(patch,encoding='utf-8',newline='\n')
+                data=text.encode('utf-8')
+            if args.check:
+                assert target.read_bytes()==data,f'generated output differs: {target.relative_to(ROOT)}'
+            else:
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(data)
+    encoded=json.dumps(fingerprints(),indent=2,sort_keys=True)+'\n'
+    if args.check:
+        assert MANIFEST.read_text(encoding='utf-8')==encoded,'generated manifest differs'
+    else:
+        MANIFEST.write_text(encoded,encoding='utf-8',newline='\n')

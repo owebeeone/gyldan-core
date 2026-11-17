@@ -1,0 +1,37 @@
+--- a/taut/cbor.hpp
++++ b/taut/cbor.hpp
+@@ -437,13 +437,19 @@
+ // One decoded item. Its typed reads are the try_ accessors: each is the value or a
+ // DecodeError (WrongType, MissingKey), never a default in place of a missing one.
+ struct Cbor {
++    constexpr Cbor();
++    constexpr ~Cbor();
++    constexpr Cbor(const Cbor&);
++    constexpr Cbor(Cbor&&) noexcept;
++    constexpr Cbor& operator=(const Cbor&);
++    constexpr Cbor& operator=(Cbor&&) noexcept;
+     enum class K { Int, Bytes, Text, Arr, Map, Bool, Null, Float, BigInt };
+     K k{K::Null};
+     long long i{0};
+     double f{0.0};
+     std::string_view s{};                          // Text / Bytes (view into source)
+     std::vector<Cbor> arr{};                        // Array
+-    std::vector<std::pair<long long, Cbor>> map{};  // Map (integer keys)
++    std::vector<std::pair<long long, Cbor>> map;  // Map (integer keys)
+ 
+     constexpr bool is_null() const { return k == K::Null; }
+     constexpr DecodeResult<BigIntValue> try_bigint() const {
+@@ -501,6 +507,13 @@
+         return DecodeResult<const std::vector<std::pair<long long, Cbor>>*>::success(&map);
+     }
+ };
++
++constexpr Cbor::Cbor() = default;
++constexpr Cbor::~Cbor() = default;
++constexpr Cbor::Cbor(const Cbor&) = default;
++constexpr Cbor::Cbor(Cbor&&) noexcept = default;
++constexpr Cbor& Cbor::operator=(const Cbor&) = default;
++constexpr Cbor& Cbor::operator=(Cbor&&) noexcept = default;
+ 
+ namespace cbor_detail {
+ 

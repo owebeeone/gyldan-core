@@ -21,3 +21,6 @@ __pycache__/
 .venv/
 *.egg-info/
 .pytest_cache/
+
+# Generator manifests contain local output paths; generated sources are tracked.
+.taut-cpp-*.json

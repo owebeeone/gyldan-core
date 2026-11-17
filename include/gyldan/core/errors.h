@@ -11,7 +11,7 @@ enum class ValueFault { wrong_value_kind, wrong_key_kind, invalid_key, empty_pro
     no_entry_key, nan_condition_value, unordered_condition_range, mixed_condition_bounds, invalid_condition };
 enum class StateFault { number_exhausted, no_transaction, transaction_open, fixed_handle,
     closed_handle, read_only, stale_after_io_failure, writer_busy, outcome_unknown, forked_session, rebuilding,
-    condition_not_leaf, look_not_entry, query_scan_required };
+    condition_not_leaf, look_not_entry, query_scan_required, no_provider, invalid_cursor, missing_metadata };
 namespace detail {
 inline std::string describe(KeyFault reason) {
     switch (reason) {
@@ -58,6 +58,9 @@ inline std::string describe(StateFault reason) {
     case StateFault::condition_not_leaf: { return "this condition has no leaf test"; }
     case StateFault::look_not_entry: { return "this look has no entry key"; }
     case StateFault::query_scan_required: { return "a complete candidate scan is required"; }
+    case StateFault::no_provider: { return "no model provider"; }
+    case StateFault::invalid_cursor: { return "invalid query cursor result"; }
+    case StateFault::missing_metadata: { return "query schema metadata is unavailable"; }
     }
     return "invalid model state";
 }

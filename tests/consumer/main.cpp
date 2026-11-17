@@ -12,5 +12,7 @@ int main() {
     const auto value = c::Value::bigint(c::BigInt::from_int64(5));
     const auto condition = c::Conditions::all_of({c::Conditions::leaf("x",
         c::Conditions::equals(c::Value::integer(c::NumericCodec::integer(5))))});
-    return instances.empty() || !other() || !c::evaluate_condition(condition, Reader{value});
+    const auto record = c::Records::root(c::builtins::concept_id, "main");
+    const auto decoded = c::decode_record(c::encode(record));
+    return decoded.wire().kind != c::RecordKind::Root || instances.empty() || !other() || !c::evaluate_condition(condition, Reader{value});
 }

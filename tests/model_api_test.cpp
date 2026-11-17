@@ -1,0 +1,202 @@
+#include <gyldan/core/core.h>
+#include <gyldan/testing/reason.h>
+#include <gtest/gtest.h>
+#include <array>
+#include <fstream>
+#include <limits>
+#include <random>
+#include "numeric_fixture.h"
+#include "support/stub_handle.h"
+namespace {
+namespace c = gyldan::core;
+template<class T> concept RvalueWire = requires(T&& value) { std::move(value).wire(); };
+static_assert(!RvalueWire<c::Record>);
+using gyldan::testing::reason_of;
+c::Uuid id() { return c::builtins::concept_id; }
+c::Version version() { return c::Version({{id(), c::ChangeNumber::first()}}); }
+c::RecordBytes hex(const std::string& text) {
+    c::RecordBytes result;
+    for (std::size_t i=0; i<text.size(); i+=2) { result.push_back(static_cast<std::uint8_t>(std::stoul(text.substr(i,2),nullptr,16))); }
+    return result;
+}
+TEST(Records, GeneratedCppMatchesIndependentPythonCorpus) {
+    std::ifstream input(wire_fixture_path); ASSERT_TRUE(input.good());
+    std::string name, kind, bytes;
+    unsigned count{};
+    while (input >> name >> kind >> bytes) {
+        SCOPED_TRACE(name);
+        const auto encoded=hex(bytes);
+        if (kind=="Record") {
+            auto document=c::decode_record(encoded);
+            EXPECT_EQ(c::encode(document),encoded);
+            if (name=="set_0") { EXPECT_EQ(c::RecordFields::value(document.wire().set->value).as_string(), std::string("hello\0\xff",7)); }
+            if (name=="set_2") { EXPECT_EQ(std::bit_cast<std::uint64_t>(c::RecordFields::value(document.wire().set->value).as_real()),0x7ff8000000001234ULL); }
+        } else { EXPECT_EQ(c::encode(c::decode_commit(encoded)),encoded); }
+        ++count;
+    }
+    EXPECT_EQ(count,23U);
+}
+TEST(Records, OwningFactoriesPreserveEveryValueAndKeyAndSurviveMoves) {
+    const std::array values{c::Value::string(std::string("a\0\xff",3)),c::Value::integer(c::NumericCodec::integer(-4)),
+        c::Value::real(std::bit_cast<double>(0xfff0000000000001ULL)),c::Value::bigint(c::BigInt::parse("-123456789012345678901234567890")),
+        c::Value::boolean(false),c::Value::null(),c::Value::null_reference(),c::Value::reference(id())};
+    const std::array keys{c::Key::none(),c::Key::flag(true),c::Key::index(c::NumericCodec::position(2)),
+        c::Key::integer(c::BigInt::parse("18446744073709551616")),c::Key::real(-0.0),c::Key::text(std::string("k\0",2))};
+    for (const auto& value : values) {
+        for (const auto& key : keys) {
+            const auto original=c::Records::set({id(),"property",key},value);
+            auto bytes=c::encode(original);
+            auto decoded=c::decode_record(bytes);
+            bytes.assign(300,0);
+            auto moved=std::move(decoded);
+            EXPECT_EQ(c::RecordFields::value(moved.wire().set->value),value);
+            EXPECT_EQ(c::RecordFields::key(moved.wire().set->key),key);
+            EXPECT_EQ(c::encode(moved),c::encode(original));
+            const auto copy=moved;
+            EXPECT_EQ(c::encode(copy),c::encode(original));
+        }
+    }
+}
+TEST(Records, EveryRecordFactoryAndLifecyclePosition) {
+    const auto child=c::builtins::property_id;
+    const c::Version child_version({{child,c::ChangeNumber::first()},{id(),c::ChangeNumber::first()}});
+    const std::array records{c::Records::root(id(),"main"),c::Records::child(child,id(),c::HandleMode::cow,version()),
+        c::Records::close(id()),c::Records::begin(id(),version()),c::Records::create(child,id()),
+        c::Records::set({child,"name",c::Key::none()},c::Value::string("test")),
+        c::Records::remove({child,"name",c::Key::none()}),c::Records::set_store("setting",c::Key::none(),c::Value::null()),
+        c::Records::merge(child,id(),child_version,version())};
+    for (const auto& r : records) { EXPECT_EQ(c::encode(c::decode_record(c::encode(r))),c::encode(r)); }
+    const auto top=c::ChangeNumberCodec::from_external(std::numeric_limits<std::uint64_t>::max());
+    const auto before=c::ChangeNumberCodec::from_external(std::numeric_limits<std::uint64_t>::max()-1);
+    const auto body=c::Commits::make(top,before,{{c::OperationNumber::first(),c::ReplayEffect::effective},
+         {c::OperationNumber::first().next(),c::ReplayEffect::dropped}},{id()});
+    EXPECT_EQ(c::record_detail::counter(*body.wire().change),std::numeric_limits<std::uint64_t>::max());
+    const auto lifecycle=c::Commits::make(std::nullopt,top,{},{});
+    EXPECT_FALSE(lifecycle.wire().change);
+    EXPECT_THROW((void)c::Commits::make(c::ChangeNumber::first(),c::ChangeNumber::first(),{},{}),gyldan::base::Damaged);
+    EXPECT_THROW((void)c::Commits::make(c::ChangeNumber::first(),c::ChangeNumber::before_first(),
+        {{c::OperationNumber::first(),c::ReplayEffect::dropped}},{}),gyldan::base::Damaged);
+}
+TEST(Records, MalformedBytesHaveNamedDamageAndStrictCanonicalForm) {
+    const auto document=c::Records::root(id(),"main");
+    auto bytes=c::encode(document);
+    for (std::size_t length=0;length<bytes.size();++length) {
+        EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason,[&]{(void)c::decode_record(gyldan::base::ByteView(bytes).first(length));}),gyldan::base::Damage::cut_short);
+    }
+    bytes.push_back(0);
+    EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason,[&]{(void)c::decode_record(bytes);}),gyldan::base::Damage::trailing_bytes);
+    EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason,[]{(void)c::decode_record(hex("a0"));}),gyldan::base::Damage::missing);
+    auto unknown=c::encode(document); unknown[2]=99;
+    EXPECT_THROW((void)c::decode_record(unknown),gyldan::base::Damaged);
+    auto padded=c::encode(document);padded[0]=0xb8;padded.insert(padded.begin()+1,10);
+    EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason,[&]{(void)c::decode_record(padded);}),gyldan::base::Damage::not_canonical);
+    taut::Record invalid=document.wire(); invalid.close=taut::Close{};
+    EXPECT_THROW((void)c::Record::from_wire(invalid),gyldan::base::Damaged);
+    const auto child_document=c::Records::child(c::builtins::property_id,id(),c::HandleMode::overlay,version());
+    auto child=child_document.wire();
+    child.child->parents.push_back(child.child->parents.front());
+    EXPECT_THROW((void)c::Record::from_wire(child),gyldan::base::Damaged);
+}
+TEST(Records, BoundsAreCheckedBeforeGeneratedTreeAllocation) {
+    const auto bytes=c::encode(c::Records::root(id(),"main"));
+    c::DecodeLimits limits;
+    limits.record_bytes=gyldan::base::ByteCount::bytes(1);
+    EXPECT_THROW((void)c::decode_record(bytes,limits),gyldan::base::Damaged);
+    limits={}; limits.string_bytes=gyldan::base::ByteCount::bytes(1);
+    EXPECT_THROW((void)c::decode_record(bytes,limits),gyldan::base::Damaged);
+    limits={}; limits.elements=c::NumericCodec::from_external<c::ElementLimit>(2);
+    EXPECT_THROW((void)c::decode_record(bytes,limits),gyldan::base::Damaged);
+    limits={}; limits.depth=c::NumericCodec::from_external<c::DepthLimit>(1);
+    EXPECT_THROW((void)c::decode_record(bytes,limits),gyldan::base::Damaged);
+    EXPECT_THROW((void)c::decode_record(hex("9bffffffffffffffff")),gyldan::base::Damaged);
+    std::mt19937 random(731);
+    for (unsigned i=0;i<2000;++i) {
+        auto mutated=bytes;
+        mutated[static_cast<std::size_t>(random())%mutated.size()]=static_cast<std::uint8_t>(random());
+        try { const auto r=c::decode_record(mutated); EXPECT_EQ(c::encode(r),mutated); }
+        catch (const gyldan::base::Damaged&) {}
+    }
+}
+TEST(Records, RecordedUnitsCheckEveryDecisionAndCreationWithoutReplaying) {
+    const auto begin=c::Records::begin(id(),version());
+    const auto create=c::Records::create(c::builtins::property_id,id());
+    const auto numbered=c::Commits::make(c::ChangeNumber::first().next(),c::ChangeNumber::first(),
+        {{c::OperationNumber::first(),c::ReplayEffect::effective}},{c::builtins::property_id});
+    const c::RecordedUnit unit(id(),{begin,create},numbered);
+    EXPECT_EQ(unit.transaction_uuid(),id());
+    EXPECT_EQ(unit.records().size(),2U);
+    EXPECT_THROW((void)c::RecordedUnit(id(),{create},numbered),gyldan::base::Damaged);
+    EXPECT_THROW((void)c::RecordedUnit(id(),{begin},numbered),gyldan::base::Damaged);
+    EXPECT_THROW((void)c::RecordedUnit(id(),{begin,c::Records::close(id())},numbered),gyldan::base::Damaged);
+    const c::RecordedUnit lifecycle(id(),{c::Records::close(id())},c::Commits::make(std::nullopt,c::ChangeNumber::first(),{},{}));
+    EXPECT_FALSE(lifecycle.commit().wire().change);
+}
+class Guard : public c::ViewGuard {
+public:
+    bool closed{};
+    void check() const override { if(closed) { throw c::StateError(c::StateFault::closed_handle); } }
+};
+std::shared_ptr<const c::QueryMetadata> metadata(const std::shared_ptr<Guard>& guard, c::DatabaseIdentity database=c::DatabaseIdentity::create()) {
+    const c::ViewIdentity view{database,version(),std::nullopt};
+    return std::make_shared<const c::QueryMetadata>(view,view,std::vector<c::ConceptDescriptor>{{id(),"concept",{},{}}},guard);
+}
+class Cursor : public c::CursorProvider {
+public:
+    explicit Cursor(std::shared_ptr<const c::QueryMetadata> metadata) : metadata_(std::move(metadata)) {}
+    std::optional<c::QueryResult> next() override { return c::QueryResult(id(),id(),c::SchemaAvailability::available,metadata_); }
+private:
+    std::shared_ptr<const c::QueryMetadata> metadata_;
+};
+TEST(ModelApi, ResultsOwnMetadataAndHonorExplicitSessionGuards) {
+    auto guard=std::make_shared<Guard>();
+    auto description=metadata(guard);
+    c::InstanceCursor cursor(std::make_unique<Cursor>(description));
+    auto result=cursor.next();description.reset();
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->metadata().concepts().front().name,"concept");
+    EXPECT_EQ(reason_of(&c::StateError::reason,[&]{(void)cursor.next();}),c::StateFault::invalid_cursor);
+    guard->closed=true;
+    EXPECT_THROW((void)result->concept_uuid(),c::StateError);
+    EXPECT_THROW((void)result->metadata(),c::StateError);
+}
+TEST(ModelApi, MetadataRejectsIncompleteAncestryAndDistinguishesMissingClassSchema) {
+    auto guard=std::make_shared<Guard>();auto description=metadata(guard);
+    c::QueryResult staged(id(),c::builtins::property_id,c::SchemaAvailability::absent,description);
+    EXPECT_EQ(staged.schema_availability(),c::SchemaAvailability::absent);
+    EXPECT_THROW((void)c::QueryResult(id(),id(),c::SchemaAvailability::absent,description),c::StateError);
+    const c::ViewIdentity view{c::DatabaseIdentity::create(),version(),std::nullopt};
+    EXPECT_THROW((void)c::QueryMetadata(view,view,{{id(),"cycle",{id()},{}}},guard),c::StateError);
+    EXPECT_THROW((void)c::QueryMetadata(view,view,{{id(),"concept",{c::builtins::property_id},{}}},guard),c::StateError);
+    EXPECT_THROW((void)c::QueryMetadata(view,view,{{id(),"a",{},{}},{id(),"b",{},{}}},guard),c::StateError);
+}
+class Handle : public core_fixture::StubHandle {
+public:
+    c::DatabaseIdentity identity=c::DatabaseIdentity::create();
+    bool transaction{};
+    c::ChangeNumber number=c::ChangeNumber::before_first();
+    c::Uuid uuid() const override { return id(); }
+    c::Uuid database_uuid() const override { return id(); }
+    c::DatabaseIdentity database() const override { return identity; }
+    c::Pinning pinning() const override { return c::Pinning::live; }
+    c::InTransaction in_transaction() const override { return transaction?c::InTransaction::open:c::InTransaction::none; }
+    void start_transaction() override { if(transaction) { throw c::StateError(c::StateFault::transaction_open); } transaction=true; }
+    c::ChangeNumber commit() override { if(!transaction) { throw c::StateError(c::StateFault::no_transaction); }transaction=false;return number; }
+    std::optional<c::Value> try_get(const c::Uuid&,std::string_view,const c::Key&) const override { return std::nullopt; }
+    std::optional<c::Uuid> try_find_concept(std::string_view) const override { return std::nullopt; }
+};
+TEST(ModelApi, HandleCopiesShareProviderAndDatabaseIdentityIsRuntimeScoped) {
+    const auto provider=std::make_shared<Handle>();
+    c::Handle a(provider);auto b=a;
+    EXPECT_EQ(a,b);a.start_transaction();
+    EXPECT_EQ(b.in_transaction(),c::InTransaction::open);
+    EXPECT_EQ(b.commit(),c::ChangeNumber::before_first());
+    EXPECT_EQ(a.in_transaction(),c::InTransaction::none);
+    EXPECT_EQ(reason_of(&c::KeyError::reason,[&]{(void)a.get(id(),"missing");}),c::KeyFault::missing_value);
+    EXPECT_EQ(reason_of(&c::KeyError::reason,[&]{(void)a.find_concept("missing");}),c::KeyFault::unknown_concept);
+    const c::Handle separate(std::make_shared<Handle>());
+    EXPECT_EQ(a.database_uuid(),separate.database_uuid());
+    EXPECT_NE(a,separate);
+    EXPECT_THROW((void)c::Handle(nullptr),c::StateError);
+    EXPECT_THROW((void)c::Storage(nullptr),c::StateError);
+}
+} // namespace

@@ -1,4 +1,4 @@
-add_executable(core_tests foundation_test.cpp query_binding_test.cpp)
+add_executable(core_tests foundation_test.cpp query_binding_test.cpp model_api_test.cpp conformance_compile.cpp)
 target_link_libraries(core_tests PRIVATE gyldan::core gyldan::testing GTest::gtest_main)
 set_target_properties(core_tests PROPERTIES CXX_EXTENSIONS OFF)
 if(MSVC)
@@ -26,3 +26,6 @@ configure_file(numeric_fixture.h.in numeric_fixture.h @ONLY)
 target_include_directories(core_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 add_test(NAME CoreQuery.NumericOracle COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/generate_numeric_fixture.py --check)
+
+add_test(NAME Records.FrozenGeneratedSources COMMAND ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/tools/regenerate_records.py --manifest-only)

@@ -12,3 +12,8 @@
 #include "gyldan/core/hash.h"
 
 #include "gyldan/core/condition.h"
+
+#include "gyldan/core/storage.h"
+#include "gyldan/core/record_codec.h"
+#include "gyldan/core/records.h"
+#include "gyldan/core/recorded_unit.h"

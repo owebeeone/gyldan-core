@@ -1,7 +1,10 @@
 # gyldan-core design
 
-Status: 17 November 2026. Foundation and Core–Query binding implemented;
-remaining provider interfaces are first-build design proposals.
+Status: 17 November 2026. Foundation, shared Query binding, provider interfaces,
+generated record codec and initial reusable conformance suite are implemented.
+See [implementation status](IMPLEMENTATION_STATUS.md) for delivered scope and
+provider acceptance still required. Historical proposed names below are
+superseded by [provider API](PROVIDER_API.md) and [record encoding](RECORD_ENCODING.md).
 [Requirements](REQUIREMENTS.md) are authoritative. New API names, wire tags and
 semantic choices explicitly called proposals below remain design proposals;
 they are not changes to requirements. See the workspace
