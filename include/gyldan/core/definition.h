@@ -14,6 +14,10 @@ struct PropertyDefinition {
     Required required;
     std::optional<Value> default_value;
     std::optional<Uuid> target_concept;
+    std::optional<std::string> python_name = std::nullopt;
+    std::optional<std::string> shape = std::nullopt;
+    std::optional<std::string> element_type = std::nullopt;
+    std::optional<std::string> value_type = std::nullopt;
     friend bool operator==(const PropertyDefinition&, const PropertyDefinition&) = default;
 };
 struct PropertyReading {

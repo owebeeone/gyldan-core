@@ -37,6 +37,7 @@ struct ConceptDescriptor {
     std::string name;
     std::vector<Uuid> extends;
     std::vector<PropertyDefinition> properties;
+    std::optional<std::string> python_name = std::nullopt;
 };
 // Absence is explicit when a staged concept has no committed class schema.
 enum class SchemaAvailability { available, absent };

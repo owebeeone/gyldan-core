@@ -8,7 +8,8 @@ namespace gyldan::core {
 enum class KeyFault { unknown_instance, unknown_concept, unknown_property, unknown_change, missing_value };
 enum class ValueFault { wrong_value_kind, wrong_key_kind, invalid_key, empty_property_name,
     unknown_property_type, invalid_version, inheritance_cycle, conflicting_definition, wrong_reference_target,
-    no_entry_key, nan_condition_value, unordered_condition_range, mixed_condition_bounds, invalid_condition };
+    no_entry_key, nan_condition_value, unordered_condition_range, mixed_condition_bounds, invalid_condition,
+    invalid_segment_size, value_too_large };
 enum class StateFault { number_exhausted, no_transaction, transaction_open, fixed_handle,
     closed_handle, read_only, stale_after_io_failure, writer_busy, outcome_unknown, forked_session, rebuilding,
     condition_not_leaf, look_not_entry, query_scan_required, no_provider, invalid_cursor, missing_metadata };
@@ -39,6 +40,8 @@ inline std::string describe(ValueFault reason) {
     case ValueFault::unordered_condition_range: { return "this value kind cannot bound a range"; }
     case ValueFault::mixed_condition_bounds: { return "condition bounds have incompatible kinds"; }
     case ValueFault::invalid_condition: { return "invalid condition"; }
+    case ValueFault::invalid_segment_size: { return "invalid segment size"; }
+    case ValueFault::value_too_large: { return "value exceeds storage limit"; }
     }
     return "invalid model value";
 }
