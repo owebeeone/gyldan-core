@@ -47,7 +47,8 @@ still open. Hashes of large integers may allocate for their exported value.
 The build now links Base, BigInt and Query. The [shared condition binding](QUERY_BINDING_API.md)
 adds configured Query aliases, Core-facing factories, exact numeric predicate
 comparison and named error translation without another AST or evaluator.
-The later [provider API](PROVIDER_API.md) and [record codec](RECORD_ENCODING.md)
+The later [provider API](PROVIDER_API.md), [history API](HISTORY_API.md) and
+[record codec](RECORD_ENCODING.md)
 are now implemented separately from this original foundation slice. Concrete
 database behavior remains outside Core.
 

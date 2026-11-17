@@ -14,6 +14,7 @@ Taut's generated runtime has one small compiled foundation owner linked by CMake
 Concrete database behavior belongs to Engine/Memory/Shared.
 
 See the [provider API](dev-docs/PROVIDER_API.md),
+[captured history API](dev-docs/HISTORY_API.md),
 [record encoding](dev-docs/RECORD_ENCODING.md),
 [Query binding](dev-docs/QUERY_BINDING_API.md) and
 [implementation status](dev-docs/IMPLEMENTATION_STATUS.md) and

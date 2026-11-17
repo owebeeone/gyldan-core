@@ -281,9 +281,14 @@ transaction was committed or rolled back.
 
 Root/child creation and close are unnumbered lifecycle transactions. Merge
 is a numbered transaction in the destination parent. CORE-27/107 require the
-stated active-transaction refusals for close and merge. Refusing child creation
-during a parent transaction remains the proposed resolution of open decision 8,
-rather than an additional settled rule. Repeated close is proposed to be idempotent; its exact refusal/no-op behavior
+stated active-transaction refusals for close and merge. CORE-21 and resolved
+decision 8 also require refusal of both child modes while the parent's
+transaction is open, with `StateError(transaction_open)`. Test this before
+UUID generation, journal begin, unit-factory calls or storage effects. The
+parent's pending edits, pinned version and open transaction remain intact;
+no child or child label is consumed. Once the transaction ends, normal child
+creation/adoption is an atomic unnumbered lifecycle operation, not another
+numbered model change. Repeated close is proposed to be idempotent; its exact refusal/no-op behavior
 must match the provider lifecycle contract. Closing a unit is a persistent model event: writes through all values naming
 that closed unit are refused while valid historical reads remain available.
 Closing a Python storage/session is different: its wrapper invalidates all
@@ -456,13 +461,18 @@ only to the target handle's own layer. Reject an absent local change, an
 incorrect ancestry list or a nonexistent ancestor change (CORE-31/33).
 A fixed handle cannot advance beyond its captured local change.
 
-The model does not compare raw change numbers across handles. Requirement
-open decision 1 must choose the ordering of ancestor and child history, and
-open decision 11 must resolve validation of arbitrary Version combinations
-against CORE-135's base constraint. A layer-qualified history representation
-supports either permitted ordering without introducing a global chronology.
-Keep test vectors for settled within-layer ordering separate from the
-conditional cross-layer cases; do not present one optional ordering as fact.
+The model does not compare raw change numbers across handles. CORE-147/148
+and resolved decision 1 distinguish receiver-local transaction navigation from
+item history in the effective captured view. The latter uses all intervening
+recorded transaction views and ancestor bases, preserving applicable local
+overrides at ancestor-sourced entries. An owned HistorySnapshot supplies the
+mixed state directly; it does not fabricate a child Handle.at or require the
+child to have existed at the ancestor's source change. Overlays and COW apply
+their respective ancestor cutoffs. Pending, ineffective and masked writes are
+excluded. Cursor boundaries preserve position; retained entries own their
+snapshot resources independently of the cursor. See [history API](HISTORY_API.md).
+Open decision 11 still governs additional validity constraints on arbitrary
+caller-supplied Versions; this history API does not resolve that separate rule.
 
 A merge is one parent transaction while the backend holds child and parent
 locks in a stable UUID order. It captures both complete read views. Full merge
@@ -623,7 +633,7 @@ helpers or use the production record application algorithm.
 | CORE-11, CORE-12 | Commit and rollback | No-op returns prior number; rollback leaves no committed effects. CORE-91 initial creation is atomic; optional define/attach helper changes cannot be inferred from these requirements. |
 | CORE-13, CORE-143 | Permanently stale readable state | Inject commit I/O failure and unknown outcome; C++ instance reads retain base plus pending edits, including unread properties/references/schema. Every new handle, transaction and mutation refuses by name. Fresh-session recovery and later allocation leave retained reads unchanged and never revive old objects. Python tests exercise the same provider guarantee. |
 | CORE-140, CORE-141, CORE-142 | Per-handle outcome lookup | Error carries handle/transaction UUIDs; distinguish committed local change, known non-commit and unknown. Retry uses a fresh UUID and reuses a number only if still available; lookup never confuses it with the first attempt or an ancestor change. |
-| CORE-20, CORE-21 | Handles; root/child records | Root lookup, both child modes, child enumeration, identity stability and replay. |
+| CORE-20, CORE-21 | Handles; root/child records | Root lookup, both child modes, child enumeration, identity stability and replay; open-parent child refusal by name before effects, preserving pending writes. |
 | CORE-144 | Logical database and direct ancestry | Empty root/singleton child parent lists round-trip in records; root UUID may equal database UUID; reject foreign/missing parents, self/indirect cycles and unsupported multi-parent operations. Keep full Version and concept inheritance separate. |
 | CORE-145 | Backend readiness | Current reads and begin refuse during rebuild; no candidate root or intermediate change number escapes. Already captured views finish and retained stale views remain readable; current state becomes available only at complete publication. |
 | CORE-146 | Provider-owned query results | Cold derived concept instances materialize without identification/schema calls; descriptors are complete, owned and deduplicated. Separate matching/class-schema views, uncommitted-class status and original ObjectHandle identity follow the required rules. |
@@ -644,7 +654,7 @@ helpers or use the production record application algorithm.
 | CORE-8, CORE-9, CORE-19 | Raw/metadata read boundary | Defaults/required never materialize or reject core writes; unknown instance differs from absent slot; no all-instance gather. |
 | CORE-14, CORE-15, CORE-16, CORE-17, CORE-18, CORE-139 | Transactions, guards, external numbering | Concurrent handles transact independently; each transaction pins its base; invalid state/read-only/fork calls refuse by name; numeric conversion is explicit. |
 | CORE-24, CORE-25, CORE-26, CORE-28, CORE-29 | Root naming, child modes and identity | First root request names it; repeat wrong name refuses; labels/UUIDs reopen; overlay and COW visibility, copied-instance distinction and handle equality agree. |
-| CORE-31, CORE-32, CORE-33, CORE-34, CORE-35, CORE-36, CORE-37 | History and fixed views | Exact ancestry/version validation, precreation absence, uncommitted-instance last-change refusal and within-layer ordered unique effects; cross-layer order remains explicitly conditional. |
+| CORE-31, CORE-32, CORE-33, CORE-34, CORE-35, CORE-36, CORE-37 | History and fixed views | Exact ancestry/version validation, precreation absence, uncommitted-instance last-change refusal and within-layer ordered unique effects; captured item order and mixed-state reconstruction follow CORE-147/148. |
 | CORE-47, CORE-48, CORE-49, CORE-120, CORE-121, CORE-122 | Conditions and cursor capture | Reject invalid nested leaves before scanning; immutable result membership; pending instances last; inspectable value AST and UUID results. Conformance runs of QRY-10 to QRY-13 (moved from CORE-43 to CORE-46) through a handle: exact numbers, absent/default distinctions, empty conjunction/disjunction, valid ranges. |
 | CORE-54, CORE-55, CORE-56, CORE-57, CORE-58, CORE-59 | Keys, lists and value identity | Required key order and position/integer identity, exact typed values, no stored list length, history by position, empty-name and missing-removal errors. |
 | CORE-64, CORE-65, CORE-66, CORE-67, CORE-68, CORE-69, CORE-74, CORE-75, CORE-76, CORE-77, CORE-78 | Logical records and generated codec | Required lifecycle fields/list ancestry, unnumbered lifecycle, merge without begin, UUID identity, accepted-call records, exact damage reasons, schema-owned canonical CBOR, external format version, MSF bigint, bootstrap sequence and no-change rollback. |
@@ -729,7 +739,7 @@ require the targeted concurrency, codec and differential tests specified above.
 See the workspace [design rationale](../../dev-docs/DESIGN_RATIONALE.md) for
 related cross-component reasoning.
 
-Remaining handshakes include the proposed history ordering/reopening API,
+Remaining handshakes include provider history/reopening integration,
 float-value identity, ambiguous merge/schema policies
 listed in the requirements, and the generated taut integration. Builtin UUIDs,
 bootstrap metadata, numeric query comparison and record encoding semantics are

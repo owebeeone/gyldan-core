@@ -9,7 +9,8 @@ allocator, file, process identity or recovery implementation.
 `BasicHandle<Traits>` and `BasicStorage<Traits>` select their collaborators through
 `ModelTraits`: values, keys, conditions, versions, runtime database identity,
 initial properties, readings, definition metadata, cursors, history coordinates
-and property references. A substitute domain must supply mutually compatible
+and property references, plus the history cursor facade. A substitute domain
+must supply mutually compatible
 DTOs and its Query binding. Default aliases use the implemented Core foundation.
 
 ## Handle and session lifetimes
@@ -47,14 +48,19 @@ an absent optional lookup to `unknown_concept`. No property gathering is added.
 `reading` must capture raw value and definition metadata in one view; it never
 materializes a default. Providers perform mutation validation atomically.
 
-History APIs retain layer-qualified changes and do not invent a global order.
-Unsettled cross-layer history, merge/schema and listing ordering policies
-remain the open decisions in REQUIREMENTS.md. Bootstrap numbering is settled:
+History APIs retain layer-qualified changes and do not invent a global clock.
+[History navigation and captured snapshots](HISTORY_API.md) implement the settled
+CORE-147/148 API: transaction navigation is receiver-local, while item history
+uses recorded visibility and preserves local overrides. Merge/schema and
+listing policies still named as open remain separate requirements decisions. Bootstrap numbering is settled:
 root creation is unnumbered, the recorded builtin transaction commits as root
 change 1, and the ready root is returned only afterward. A changing user
 transaction then commits as change 2; no-change commits return the current
-number. Children inherit built-ins without a separate local bootstrap. The API
-expresses the remaining open policies without selecting them here.
+number. Children inherit built-ins without a separate local bootstrap.
+Child creation through a parent with an open transaction refuses both modes
+with `StateError(transaction_open)` before UUID, journal, factory or storage
+effects; the parent's pending writes and open transaction remain unchanged.
+The API expresses the remaining open policies without selecting them here.
 
 `Storage::transaction_outcome(handle, transaction)` is diagnostic only. Its
 provider must have sufficient evidence before reporting non-commit, preserve
@@ -103,8 +109,9 @@ INSTANTIATE_TYPED_TEST_SUITE_P(Backends, CoreConformance, Worlds);
 }
 ```
 
-The 15 registered cases cover bootstrap/reopen identity, root change-1 bootstrap,
+The 16 registered cases cover bootstrap/reopen identity, root change-1 bootstrap,
 first changing user commit 2, independent child numbering, transaction refusals,
+child-creation refusal with preserved parent pending writes,
 rollback/no-change commits, raw absence/null and detached definitions, fixed
 views, overlay/COW visibility, independent writers, store property locality,
 query membership/metadata capture including rolled-back pending creations,

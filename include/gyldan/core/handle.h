@@ -5,6 +5,7 @@
 #include <utility>
 #include "gyldan/core/condition.h"
 #include "gyldan/core/cursor.h"
+#include "gyldan/core/history.h"
 namespace gyldan::core {
 struct ModelTraits : FoundationTraits {
     using value_type = Value;
@@ -16,6 +17,7 @@ struct ModelTraits : FoundationTraits {
     using property_reading_type = PropertyReading;
     using property_definition_type = PropertyDefinition;
     using cursor_type = InstanceCursor;
+    using history_cursor_type = HistoryCursor;
     using layer_change_type = LayerChange;
     using property_ref_type = PropertyRef;
 };
@@ -33,6 +35,7 @@ public:
     using PropertyReading = typename Traits::property_reading_type;
     using PropertyDefinition = typename Traits::property_definition_type;
     using InstanceCursor = typename Traits::cursor_type;
+    using HistoryCursor = typename Traits::history_cursor_type;
     using LayerChange = typename Traits::layer_change_type;
     using PropertyRef = typename Traits::property_ref_type;
     using handle_type = BasicHandle<Traits>;
@@ -70,6 +73,10 @@ public:
     virtual void set_store(std::string_view property, const key_type& key, const value_type& value) = 0;
     virtual InstanceCursor instances_of(const Uuid& concept_id) const = 0;
     virtual InstanceCursor find(const Uuid& concept_id, const condition_type& condition) const = 0;
+    virtual std::optional<LayerChange> previous_transaction(ChangeNumber before) const = 0;
+    virtual std::optional<LayerChange> next_transaction(ChangeNumber after) const = 0;
+    virtual HistoryCursor instance_history(const Uuid& instance) const = 0;
+    virtual HistoryCursor property_history(const PropertyRef& property) const = 0;
     virtual LayerChange last_change(const Uuid& instance) const = 0;
     virtual std::optional<LayerChange> change_before(const Uuid& instance, const LayerChange& before) const = 0;
     virtual std::vector<LayerChange> changes_touching(const std::vector<PropertyRef>& selection) const = 0;
@@ -89,6 +96,7 @@ public:
     using PropertyReading = typename Traits::property_reading_type;
     using PropertyDefinition = typename Traits::property_definition_type;
     using InstanceCursor = typename Traits::cursor_type;
+    using HistoryCursor = typename Traits::history_cursor_type;
     using LayerChange = typename Traits::layer_change_type;
     using PropertyRef = typename Traits::property_ref_type;
     using handle_type = BasicHandle;
@@ -128,6 +136,10 @@ public:
     void set_store(std::string_view property, const key_type& key, const value_type& value) { return provider().set_store(property, key, value); }
     InstanceCursor instances_of(const Uuid& concept_id) const { return provider().instances_of(concept_id); }
     InstanceCursor find(const Uuid& concept_id, const condition_type& condition) const { return provider().find(concept_id, condition); }
+    std::optional<LayerChange> previous_transaction(ChangeNumber before) const { return provider().previous_transaction(before); }
+    std::optional<LayerChange> next_transaction(ChangeNumber after) const { return provider().next_transaction(after); }
+    HistoryCursor instance_history(const Uuid& instance) const { return provider().instance_history(instance); }
+    HistoryCursor property_history(const PropertyRef& property) const { return provider().property_history(property); }
     LayerChange last_change(const Uuid& instance) const { return provider().last_change(instance); }
     std::optional<LayerChange> change_before(const Uuid& instance, const LayerChange& before) const { return provider().change_before(instance, before); }
     std::vector<LayerChange> changes_touching(const std::vector<PropertyRef>& selection) const { return provider().changes_touching(selection); }

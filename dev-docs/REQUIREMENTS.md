@@ -240,7 +240,14 @@ either.
   asks a new database for its root names it. Asking for a root by any other
   name is refused with a key error.
 - **CORE-21.** A handle gives a child handle in a named mode, and lists its
-  children: its direct children, in the order they were made.
+  children: its direct children, in the order they were made. Creating a
+  child through a parent with an open transaction is refused with
+  `StateError(StateFault::transaction_open)`, in either child mode, before
+  drawing UUIDs, starting a journal attempt, creating provider resources or
+  changing storage. The refusal creates no child and changes neither the
+  parent's pending edits nor its transaction state. After the transaction
+  ends, normal child creation remains an unnumbered lifecycle operation
+  under CORE-65.
 - **CORE-25.** Each handle has a UUID, given when it is made, that stays the
   same when the database is opened again. Records name a handle by it
   (CORE-67).
@@ -360,11 +367,37 @@ either.
   a transaction that is still open is refused with a key error.
 - **CORE-36.** The changes that touched a set of properties are given each
   once, those of one layer in rising order. A write that changed nothing is
-  not among them. How the changes of a child and of its parents are ordered
-  against each other is open decision 1.
+  not among them. They are oldest first under the recorded-visibility order
+  of CORE-148, without comparing raw numbers from different layers.
 - **CORE-37.** Where the changes that touched an instance lie in more than
-  one layer, which of them is the last, and which comes before a given one,
-  follow the same order (open decision 1).
+  one layer, which is last and which precedes a given one follow that same
+  effective recorded-visibility history (CORE-148).
+- **CORE-147.** `previous_transaction` and `next_transaction` navigate only
+  numbered committed transactions of the receiver's own handle, within its
+  captured view. Their change-number boundary is exclusive, their result is
+  layer-qualified, and reaching an end returns no result. They do not turn
+  an ancestor's number into a transaction of the receiver. Rolled-back and
+  no-change attempts are not committed numbered transactions.
+- **CORE-148.** `instance_history` and `property_history` capture one committed
+  view and return owned, navigable item-history cursors, initially at the
+  newest entry. Previous moves toward creation and next toward the captured
+  present; a boundary returns false without changing position. An empty
+  committed item history has no current entry. Pending edits, rollbacks,
+  ineffective writes and parent writes hidden by an override are excluded.
+  Entries retain a source `LayerChange` and an immutable readable instance
+  snapshot through the selected handle's effective view. Recorded ancestry
+  places visible parent changes between local changes; reconstruction uses
+  intervening transaction views even when they did not touch the selected
+  item. Overlays include later visible parent changes, while copy-on-write
+  children retain their creation-time ancestor cutoffs. Applicable local
+  overrides remain present in snapshots at an ancestor-sourced entry. This
+  is visibility chronology, not a global timestamp order.
+  A retained entry owns its snapshot and guard independently of cursor
+  lifetime. The snapshot can represent an ancestor's state before the child
+  existed without fabricating `Handle.at` or a reopenable child Version.
+  It provides instance/concept identity and single-property value, key and
+  definition/default metadata reads, never a gathered instance. Session-close,
+  fork and retained stale-read rules continue to apply.
 
 ### Queries
 
@@ -829,7 +862,11 @@ public:
     virtual InstanceCursor instances_of(const Uuid& of_concept) const = 0;
     virtual InstanceCursor find(const Uuid& of_concept, const Condition&) const = 0;
 
-    // History and merge. Order between layers: open decision 1.
+    // History: receiver-local navigation and owned captured item state (CORE-147/148).
+    virtual std::optional<LayerChange> previous_transaction(ChangeNumber before) const = 0;
+    virtual std::optional<LayerChange> next_transaction(ChangeNumber after) const = 0;
+    virtual HistoryCursor instance_history(const Uuid& instance) const = 0;
+    virtual HistoryCursor property_history(const PropertyRef& property) const = 0;
     virtual LayerChange last_change(const Uuid& instance) const = 0;
     virtual std::optional<LayerChange> change_before(const Uuid& instance, const LayerChange&) const = 0;
     virtual std::vector<LayerChange> changes_touching(const std::vector<PropertyRef>&) const = 0;
@@ -950,7 +987,9 @@ The conformance suite covers at least:
 - Handles: one root (CORE-24); the UUID and label of a handle, the same after
   opening again (CORE-25, CORE-29); both modes, one property at a time
   (CORE-26); equality and the database of a handle (CORE-28); a closed handle
-  (CORE-27).
+  (CORE-27); refusal of both child modes while the parent's transaction is
+  open, including the named reason and preservation of pending writes and
+  child membership (CORE-21).
 - Merges: each of CORE-100 to CORE-109, including a merge that creates
   instances, one that carries a removal, one that changes nothing and each
   refusal.
@@ -1068,22 +1107,14 @@ Decisions that go with them, to be made then:
 
 ## Open decisions
 
-1. **How the history calls order the changes of a child against those of
-   its parents** (CORE-36, CORE-37). A handle sees changes of its own layer
-   and of each layer it reads through, and their numbers do not compare
-   (CORE-130).
-   - *By the bases the changes recorded* (CORE-132). A change comes after
-     every change of a parent at or before its base. Changes of two layers
-     that no base relates have no order, so it must also be said where those
-     fall.
-   - *Each layer on its own.* The calls give the changes of each layer in
-     that layer's order and say nothing of the order between layers. "The
-     last change" and "the change before" are then asked of one layer at a
-     time.
-
-   Decided with it: the version that shows a handle just after a change that
-   one of its parents made. That change's number alone does not give it,
-   since it is not a number of the handle's layer (CORE-31).
+1. **Resolved: receiver-local transaction navigation and captured item history**
+   (CORE-36/37, CORE-147/148), agreed 17 November 2026. Transaction navigation
+   stays in the receiver. Item history follows recorded visible ancestry and
+   overrides, returning a qualified source and owned reconstructed state.
+   Example: B:20 title, A:11 author, B:15 title, A:5 creation; the A:11 snapshot
+   retains B:15's title. A copy-on-write child created before A:11 omits it.
+   A source number in an ancestor is never used as a child-local `at` number.
+   This item retains its number for references to decision 1.
 2. **A property's name is held in two places** (CORE-85): the key under which
    a concept's `properties` holds the definition, and the definition's own
    `name`. Either a write that would make the two differ is refused; or the
@@ -1109,8 +1140,11 @@ Decisions that go with them, to be made then:
    at once.** At the least, reads through a handle fixed at a change (see
    gyldan-memory). Beyond that: one thread at a time for each handle; or any
    read from any thread; or every call.
-8. **Whether a child handle can be made while its parent has a transaction
-   open,** and, if not, that it is refused with a state error.
+8. **Resolved: refuse child creation during the parent's open transaction**
+   (CORE-21), agreed 17 November 2026. Both overlay and copy-on-write child
+   creation raise `StateError(transaction_open)` before UUID, journal,
+   factory or storage effects; the parent's pending transaction is unchanged.
+   Keep this item number stable for existing references to decision 8.
 9. **Whether to expose the properties a given change touched.** Transaction
    outcome lookup is settled and required by CORE-140 through CORE-142.
 10. **Where a listing puts instances of a child and of its parents**

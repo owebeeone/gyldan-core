@@ -49,6 +49,10 @@ public:
     void set_store(std::string_view , const key_type& , const value_type& ) override { throw std::logic_error("unused test seam"); }
     InstanceCursor instances_of(const Uuid& ) const override { throw std::logic_error("unused test seam"); }
     InstanceCursor find(const Uuid& , const condition_type& ) const override { throw std::logic_error("unused test seam"); }
+    std::optional<LayerChange> previous_transaction(ChangeNumber) const override { throw std::logic_error("unused test seam"); }
+    std::optional<LayerChange> next_transaction(ChangeNumber) const override { throw std::logic_error("unused test seam"); }
+    HistoryCursor instance_history(const Uuid&) const override { throw std::logic_error("unused test seam"); }
+    HistoryCursor property_history(const PropertyRef&) const override { throw std::logic_error("unused test seam"); }
     LayerChange last_change(const Uuid& ) const override { throw std::logic_error("unused test seam"); }
     std::optional<LayerChange> change_before(const Uuid& , const LayerChange& ) const override { throw std::logic_error("unused test seam"); }
     std::vector<LayerChange> changes_touching(const std::vector<PropertyRef>& ) const override { throw std::logic_error("unused test seam"); }

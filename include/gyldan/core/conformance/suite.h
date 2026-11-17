@@ -132,6 +132,36 @@ TYPED_TEST_P(CoreConformance, OverlayAndCowReadOnePropertyAtATime) {
     EXPECT_EQ(overlay.get(f.instance,"payload"),integer(2));overlay.rollback();
     EXPECT_EQ(overlay.get(f.instance,"payload"),integer(3));
 }
+TYPED_TEST_P(CoreConformance, ChildCreationRefusalPreservesParentTransaction) {
+    auto storage = this->world.create();
+    auto parent = storage->get_handle("main");
+    const auto fixture = populate(parent);
+    ASSERT_TRUE(parent.children().empty());
+    const auto before = parent.version();
+    parent.start_transaction();
+    parent.set(fixture.instance, "payload", Key::none(), integer(42));
+    auto copy = parent;
+    for (const auto mode : {HandleMode::overlay, HandleMode::cow}) {
+        try {
+            (void)copy.create_handle(mode);
+            FAIL() << "child creation must refuse an open parent transaction";
+        } catch (const StateError& error) {
+            EXPECT_EQ(error.reason(), StateFault::transaction_open);
+        }
+        EXPECT_TRUE(parent.children().empty());
+        EXPECT_EQ(parent.in_transaction(), InTransaction::open);
+        EXPECT_EQ(copy.in_transaction(), InTransaction::open);
+        EXPECT_EQ(parent.version(), before);
+        EXPECT_EQ(parent.get(fixture.instance, "payload"), integer(42));
+    }
+    const auto committed = parent.commit();
+    EXPECT_EQ(committed, before.layers().front().change.next());
+    EXPECT_EQ(parent.get(fixture.instance, "payload"), integer(42));
+    const auto child = parent.create_handle(HandleMode::overlay);
+    EXPECT_EQ(parent.children().size(), 1U);
+    EXPECT_EQ(child.label(), parent.label() + ".1");
+    EXPECT_EQ(parent.version().layers().front().change, committed);
+}
 TYPED_TEST_P(CoreConformance, IndependentHandleWritersAndSharedHandleCopies) {
     auto storage=this->world.create();auto parent=storage->get_handle("main");
     auto child=parent.create_handle(HandleMode::overlay);auto copy=parent;
@@ -243,6 +273,7 @@ REGISTER_TYPED_TEST_SUITE_P(CoreConformance, BuiltinsAndRootIdentitySurviveReope
     BootstrapNumberingAndIndependentChildChanges,
     TransactionRefusalsRollbackAndNoChangeCommit, RawAbsenceNullAndRemovedDefinition,
     FixedViewsOwnTheirVersionAndDoNotSeePendingWrites, OverlayAndCowReadOnePropertyAtATime,
+    ChildCreationRefusalPreservesParentTransaction,
     IndependentHandleWritersAndSharedHandleCopies, StorePropertiesAreLocalHistoricalAndReopenable,
     QueriesCaptureMembershipAndOwnMetadata, QueryPendingCreationsSurviveRollbackInCapturedCursor,
     OrderedCanonicalKeysAndIndependentAnyEntryLooks, SameLayerHistoryAndMergeRetainRemovals,

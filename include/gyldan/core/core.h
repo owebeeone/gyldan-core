@@ -17,3 +17,5 @@
 #include "gyldan/core/record_codec.h"
 #include "gyldan/core/records.h"
 #include "gyldan/core/recorded_unit.h"
+
+#include "gyldan/core/history.h"

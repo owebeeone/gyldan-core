@@ -1,4 +1,4 @@
-add_executable(core_tests foundation_test.cpp query_binding_test.cpp model_api_test.cpp conformance_compile.cpp)
+add_executable(core_tests foundation_test.cpp query_binding_test.cpp model_api_test.cpp conformance_compile.cpp history_api_test.cpp)
 target_link_libraries(core_tests PRIVATE gyldan::core gyldan::testing GTest::gtest_main)
 set_target_properties(core_tests PROPERTIES CXX_EXTENSIONS OFF)
 if(MSVC)
