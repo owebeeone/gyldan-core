@@ -4,6 +4,7 @@
 #include "gyldan/base/uuid.h"
 #include "gyldan/bigint/bigint.h"
 #include "gyldan/core/numbers.h"
+
 namespace gyldan::core {
 struct FoundationTraits {
     using uuid_type = base::Uuid;

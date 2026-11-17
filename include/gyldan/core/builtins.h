@@ -6,6 +6,7 @@
 #include <vector>
 #include "gyldan/core/definition.h"
 #include "gyldan/core/identities.h"
+
 namespace gyldan::core::builtins {
 inline constexpr Uuid namespace_id = Uuid::parse("56f5715e-1c28-51b0-9d9a-bc13c4544663");
 inline constexpr Uuid concept_id = Uuid::parse("92bf4a45-2d96-5038-868e-e92ccefc6052");
@@ -24,7 +25,13 @@ inline constexpr Uuid target_concept_id = Uuid::parse("bb61bdfb-580f-5566-801a-a
 
 inline constexpr BuiltinManifestVersion manifest_version = BuiltinManifestVersion::first();
 enum class Owner { concept_only, property_only, both };
-struct Concept { Uuid identity; std::string_view name; std::string_view python_name; };
+
+struct Concept {
+    Uuid identity;
+    std::string_view name;
+    std::string_view python_name;
+};
+
 struct Definition {
     Uuid identity;
     std::string_view name;
@@ -33,46 +40,76 @@ struct Definition {
     Owner owner;
     std::optional<std::string_view> shape;
     std::optional<Uuid> target;
+
     constexpr bool applies_to(Uuid concept_identity) const noexcept {
-        return (concept_identity == concept_id && owner != Owner::property_only)
-            || (concept_identity == property_id && owner != Owner::concept_only);
+        return (concept_identity == concept_id && owner != Owner::property_only) ||
+               (concept_identity == property_id && owner != Owner::concept_only);
     }
 };
-inline constexpr std::array concepts{
-    Concept{concept_id, "concept", "Concept"}, Concept{property_id, "property", "Property"}};
+
+inline constexpr std::array concepts{Concept{concept_id, "concept", "Concept"},
+                                     Concept{property_id, "property", "Property"}};
 inline constexpr std::array definitions{
-    Definition{name_id, "name", PropertyType::string, Required::required, Owner::both, std::nullopt, std::nullopt},
-    Definition{python_name_id, "python_name", PropertyType::string, Required::optional, Owner::both, std::nullopt, std::nullopt},
-    Definition{properties_id, "properties", PropertyType::concept_instance, Required::optional, Owner::concept_only, "map", property_id},
-    Definition{extends_id, "extends", PropertyType::concept_instance, Required::optional, Owner::concept_only, "map", concept_id},
-    Definition{property_type_id, "property_type", PropertyType::string, Required::required, Owner::property_only, std::nullopt, std::nullopt},
-    Definition{required_id, "required", PropertyType::boolean, Required::required, Owner::property_only, std::nullopt, std::nullopt},
-    Definition{default_id, "default", PropertyType::unknown, Required::optional, Owner::property_only, "scalar", std::nullopt},
-    Definition{shape_id, "shape", PropertyType::string, Required::optional, Owner::property_only, std::nullopt, std::nullopt},
-    Definition{element_type_id, "element_type", PropertyType::string, Required::optional, Owner::property_only, std::nullopt, std::nullopt},
-    Definition{value_type_id, "value_type", PropertyType::string, Required::optional, Owner::property_only, std::nullopt, std::nullopt},
-    Definition{target_concept_id, "target_concept", PropertyType::concept_instance, Required::optional, Owner::property_only, std::nullopt, std::nullopt}};
-struct Instance { Uuid identity; Uuid concept_identity; std::vector<InitialProperty> properties; };
+    Definition{name_id, "name", PropertyType::string, Required::required, Owner::both, std::nullopt,
+               std::nullopt},
+    Definition{python_name_id, "python_name", PropertyType::string, Required::optional, Owner::both,
+               std::nullopt, std::nullopt},
+    Definition{properties_id, "properties", PropertyType::concept_instance, Required::optional,
+               Owner::concept_only, "map", property_id},
+    Definition{extends_id, "extends", PropertyType::concept_instance, Required::optional,
+               Owner::concept_only, "map", concept_id},
+    Definition{property_type_id, "property_type", PropertyType::string, Required::required,
+               Owner::property_only, std::nullopt, std::nullopt},
+    Definition{required_id, "required", PropertyType::boolean, Required::required,
+               Owner::property_only, std::nullopt, std::nullopt},
+    Definition{default_id, "default", PropertyType::unknown, Required::optional,
+               Owner::property_only, "scalar", std::nullopt},
+    Definition{shape_id, "shape", PropertyType::string, Required::optional, Owner::property_only,
+               std::nullopt, std::nullopt},
+    Definition{element_type_id, "element_type", PropertyType::string, Required::optional,
+               Owner::property_only, std::nullopt, std::nullopt},
+    Definition{value_type_id, "value_type", PropertyType::string, Required::optional,
+               Owner::property_only, std::nullopt, std::nullopt},
+    Definition{target_concept_id, "target_concept", PropertyType::concept_instance,
+               Required::optional, Owner::property_only, std::nullopt, std::nullopt}};
+
+struct Instance {
+    Uuid identity;
+    Uuid concept_identity;
+    std::vector<InitialProperty> properties;
+};
+
 inline std::vector<Instance> instances() {
     std::vector<Instance> result;
-    for (const auto& item : concepts) {
+    for (const auto &item : concepts) {
         Instance instance{item.identity, concept_id, {}};
         instance.properties.push_back({"name", Key::none(), Value::string(std::string(item.name))});
-        instance.properties.push_back({"python_name", Key::none(), Value::string(std::string(item.python_name))});
-        for (const auto& definition : definitions) {
+        instance.properties.push_back(
+            {"python_name", Key::none(), Value::string(std::string(item.python_name))});
+        for (const auto &definition : definitions) {
             if (definition.applies_to(item.identity)) {
-                instance.properties.push_back({"properties", Key::text(std::string(definition.name)), Value::reference(definition.identity)});
+                instance.properties.push_back({"properties",
+                                               Key::text(std::string(definition.name)),
+                                               Value::reference(definition.identity)});
             }
         }
         result.push_back(std::move(instance));
     }
-    for (const auto& item : definitions) {
+    for (const auto &item : definitions) {
         Instance instance{item.identity, property_id, {}};
         instance.properties.push_back({"name", Key::none(), Value::string(std::string(item.name))});
-        instance.properties.push_back({"property_type", Key::none(), Value::string(std::string(type_name(item.type)))});
-        instance.properties.push_back({"required", Key::none(), Value::boolean(item.required == Required::required)});
-        if (item.shape.has_value()) { instance.properties.push_back({"shape", Key::none(), Value::string(std::string(*item.shape))}); }
-        if (item.target.has_value()) { instance.properties.push_back({"target_concept", Key::none(), Value::reference(*item.target)}); }
+        instance.properties.push_back(
+            {"property_type", Key::none(), Value::string(std::string(type_name(item.type)))});
+        instance.properties.push_back(
+            {"required", Key::none(), Value::boolean(item.required == Required::required)});
+        if (item.shape.has_value()) {
+            instance.properties.push_back(
+                {"shape", Key::none(), Value::string(std::string(*item.shape))});
+        }
+        if (item.target.has_value()) {
+            instance.properties.push_back(
+                {"target_concept", Key::none(), Value::reference(*item.target)});
+        }
         result.push_back(std::move(instance));
     }
     return result;
