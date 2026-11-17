@@ -136,6 +136,7 @@ either.
 - **CORE-13.** After a commit I/O failure or an unknown commit outcome, the
   storage session permanently refuses further changes. Recovery uses a fresh
   session; existing objects follow the stale-read contract of CORE-143.
+  A proven noncommitted staging append failure follows CORE-149 instead.
 - **CORE-140.** A transaction is on one handle and is recorded by that
   handle's journal where records are kept. It is the same transaction, with
   the UUID assigned when it starts (CORE-74). An error reporting an unknown
@@ -182,6 +183,35 @@ either.
   retain their separate meanings. Ordinary validation, build or non-I/O
   commit refusals keep their existing rollback rules; a read I/O error alone
   does not invoke this transition.
+- **CORE-149.** An I/O failure while staging a record, when the provider can
+  establish that the attempt has not committed and can never commit (JRN-81),
+  rolls back that transaction's entire pending state to its pinned start view.
+  This includes earlier accepted edits, removals, creations, collections,
+  references and schema, not just the call that failed. Existing live concept
+  instances and wrappers immediately read that start view; wrapper caches and
+  collection proxies must not retain tentative edits. Instances created only
+  by the failed transaction become nonexistent. Already captured immutable
+  views and cursors keep their capture contracts.
+  The original I/O failure is raised at the staging call and latched on the
+  failed transaction. It accepts no further mutations. The next explicit
+  commit or rollback reports that failure even if the caller caught it earlier,
+  ends the failed transaction and consumes the latched end notification.
+  Until that end call, `in_transaction` reports open and a second begin is
+  refused under CORE-16. Session/process/fork guards still apply first.
+  For an API-managed lifecycle or merge attempt, the failing operation is
+  itself the end call: it reports the failure and leaves no phantom open
+  transaction requiring a caller commit/rollback.
+  After the failed transaction ends, a new transaction may use the same open
+  storage session, handle and existing instances; no caller shutdown, close,
+  reopen or object reconstruction is required. The provider internally
+  replaces/reopens the stopped journal writer under normal admission and
+  recovery rules before accepting new work. Recovery errors remain errors;
+  the stopped writer itself is never reused. The retry has a fresh transaction
+  UUID and consumes a change number only on a changing commit (CORE-142).
+  Other handles' independent transactions retain CORE-14's guarantees.
+  The failure phase and established noncommit must be distinguishable without
+  parsing error text, including by bindings that invalidate wrapper state.
+  This rule never treats an unknown commit outcome as a proven rollback.
 - **CORE-17.** A change number crosses to and from an unsigned 64-bit integer
   through one named function, for the record encoding and for bindings to
   other languages. Nothing else makes a change number from an integer.
@@ -1035,6 +1065,20 @@ The conformance suite covers at least:
   objects never become writable. Include other handles and pending edits in
   the failed session. Explicit close and ordinary non-I/O refusal retain
   their separate behavior (CORE-143).
+- Inject a known noncommitted staging append I/O failure after earlier accepted
+  changes to existing instances, collections, references, schema and pending
+  creations. Retain live wrappers and collection proxies, including previously
+  uncached properties: they all return to the pinned transaction-start view;
+  pending-only instances disappear. Catch the immediate exception, then verify
+  that each end path (commit and rollback in separate attempts) raises the
+  original failure and ends the transaction. A new transaction on the same
+  handle/session succeeds after internal writer recovery, using the same old
+  instances and fresh attempt UUID; no change number was consumed by failure.
+  A second end reports no transaction, and the old failure never contaminates
+  a later successful transaction. Independent-unit transactions, prior captured
+  immutable views, recovery refusals and commit-outcome-unknown behavior remain
+  distinct. Python binding/object tests must exercise cache invalidation after
+  an intermediate query flush fails as well as at transaction exit (CORE-149).
 - Handle ancestry: root with an empty parent list, including root UUID equal
   to logical database UUID; child and grandchild with one direct parent
   each; missing/foreign parents, self-parenting and indirect cycles refuse

@@ -41,6 +41,11 @@ before effects, preserving the pending transaction (CORE-21, resolved decision 8
 Receiver-local transaction navigation and owned captured item-history facades
 are also implemented under CORE-147/148; see [history API](HISTORY_API.md).
 Engine supplies their recorded-visibility reconstruction and backend tests.
+Known noncommitted staging I/O recovery is settled by CORE-149: restore live
+instances/wrappers to the transaction-start view, report the failure at end,
+and permit a new transaction in the same open session after internal writer
+recovery. See [the recovery contract](STAGING_IO_RECOVERY.md); provider and
+wrapper fault tests must still prove it.
 Other requirements decisions (merge/schema policy, listing order and threading
 beyond the fixed-view minimum) remain explicit. This implementation exports seams without resolving those
 policies by accident. See [provider API](PROVIDER_API.md),

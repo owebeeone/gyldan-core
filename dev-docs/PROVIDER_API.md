@@ -66,6 +66,16 @@ The API expresses the remaining open policies without selecting them here.
 provider must have sufficient evidence before reporting non-commit, preserve
 I/O errors, and never retry or search another logical database.
 
+CORE-149 requires same-session continuation after a proven noncommitted staging
+append I/O failure. Existing instances/wrappers restore the failed transaction's
+pinned start view; this is not CORE-143's retained-pending stale session. Keep a
+rollback-only transaction open until commit/rollback reports its latched cause
+and ends it. The next begin may use the same storage and handle after internal
+journal writer replacement/recovery. Never resume the stopped writer or require
+the caller to reconstruct existing objects. Bindings must distinguish this
+transition without parsing error text and invalidate wrapper caches even when
+an intermediate flush error is caught. See [staging I/O recovery](STAGING_IO_RECOVERY.md).
+
 ## Captured queries
 
 `ViewIdentity` contains runtime database identity, a complete Version and an
@@ -123,5 +133,7 @@ No fake provider is registered as a conforming database.
 Concrete providers must execute this suite and add their platform/recovery,
 writer-contention, read-only, fork, stale snapshot, rebuilding and I/O-fault
 fixtures. Those checks require provider capabilities beyond create/reopen.
+These include CORE-149 staging rollback, wrapper invalidation and successful
+new-transaction retry through the same still-open session after writer recovery.
 Core's own API seam tests and compiled suite are not evidence of a database
 implementation passing these behaviors.

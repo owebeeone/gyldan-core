@@ -271,7 +271,8 @@ transaction; a separate fixed view has none. Lock implementation stays outside
 core. A refusal is immediate `WriterBusy` with a reason identifying contention.
 
 The observable states are readable/live, transaction-open, readable/closed,
-fixed/read-only and stale after commit I/O failure. Begin requires writable live state. Commit
+fixed/read-only, rollback-only after a proven noncommitted staging failure,
+and stale after commit I/O failure. Begin requires writable live state. Commit
 ends a transaction and returns its unit change; a no-op commit returns its
 starting local change and publishes nothing. Rollback discards all visible
 effects and ends the transaction. A failed mutation has no partial model
@@ -296,6 +297,28 @@ handles of that session (PY-9) and may release the underlying storage. It does
 not journal a close-unit record. Handles own their implementation lifetime;
 destroying the final handle/session releases resources through the concrete
 backend. Core does not own file descriptors or a reopen mechanism.
+
+A proven noncommitted staging append I/O failure follows CORE-149, separately
+from the commit-failure transition below. Discard the entire affected pending
+delta and restore its pinned transaction-start view before returning the error.
+Existing live instances and their wrappers resume reads from that base; cached
+values and retained collection proxies must agree. Pending-only identities
+become nonexistent. Retain the original cause on a rollback-only transaction:
+no further mutation is accepted, `in_transaction` remains open, and a second
+begin still refuses. A later commit or rollback checks normal session/process
+guards first, ends this failed attempt and rethrows its original cause. Consume
+the end notification so it cannot poison a later transaction or rethrow forever.
+
+The client keeps the same open storage session, handles and existing instances.
+Before a new transaction is accepted, the assembly reopens/replaces the stopped
+journal writer under its held-lock, admission and recovery rules. JRN-34's
+stopped writer never resumes writing. An unsuccessful recovery raises its own
+error rather than exposing a usable writer; a transient staging failure does
+not itself require caller close/reopen. The new attempt has a fresh UUID and
+uses ordinary change numbering. Preserve independent-unit transactions under
+CORE-14. Captured immutable views/cursors still own their previous states.
+See [staging I/O recovery](STAGING_IO_RECOVERY.md) for the state transition,
+binding notification and provider acceptance requirements.
 
 After commit I/O failure or `CommitOutcomeUnknown`, the whole client storage
 session is permanently stale (CORE-13/143). Existing C++ handles and concept
@@ -632,6 +655,7 @@ helpers or use the production record application algorithm.
 | CORE-10 | Writers | Second writer in one unit refuses immediately; independent-unit writers can progress. |
 | CORE-11, CORE-12 | Commit and rollback | No-op returns prior number; rollback leaves no committed effects. CORE-91 initial creation is atomic; optional define/attach helper changes cannot be inferred from these requirements. |
 | CORE-13, CORE-143 | Permanently stale readable state | Inject commit I/O failure and unknown outcome; C++ instance reads retain base plus pending edits, including unread properties/references/schema. Every new handle, transaction and mutation refuses by name. Fresh-session recovery and later allocation leave retained reads unchanged and never revive old objects. Python tests exercise the same provider guarantee. |
+| CORE-149 | Staging failure rollback and same-session retry | Inject a proven noncommitted staging append failure after accepted edits. Live C++/Python instances and collection proxies restore the pinned base, pending creations disappear, end reports the original failure once, and a new transaction succeeds through the same session/handles after internal writer replacement. Captured views, other units and unknown commit outcomes keep their separate contracts. |
 | CORE-140, CORE-141, CORE-142 | Per-handle outcome lookup | Error carries handle/transaction UUIDs; distinguish committed local change, known non-commit and unknown. Retry uses a fresh UUID and reuses a number only if still available; lookup never confuses it with the first attempt or an ancestor change. |
 | CORE-20, CORE-21 | Handles; root/child records | Root lookup, both child modes, child enumeration, identity stability and replay; open-parent child refusal by name before effects, preserving pending writes. |
 | CORE-144 | Logical database and direct ancestry | Empty root/singleton child parent lists round-trip in records; root UUID may equal database UUID; reject foreign/missing parents, self/indirect cycles and unsupported multi-parent operations. Keep full Version and concept inheritance separate. |
