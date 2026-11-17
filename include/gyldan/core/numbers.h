@@ -64,6 +64,22 @@ class BasicChangeNumber
 };
 
 using ChangeNumber = BasicChangeNumber<>;
+
+class RevisionNumber : public base::TypedNumber<RevisionNumber, std::uint64_t> {
+  public:
+    static constexpr RevisionNumber initial() noexcept {
+        return RevisionNumber(0);
+    }
+
+  private:
+    friend struct base::NumberAccess;
+
+    explicit constexpr RevisionNumber(std::uint64_t value) noexcept : TypedNumber(value) {}
+
+    static constexpr RevisionNumber from_representation(std::uint64_t value) noexcept {
+        return RevisionNumber(value);
+    }
+};
 struct OperationTag;
 struct ModelFormatTag;
 struct BuiltinManifestTag;

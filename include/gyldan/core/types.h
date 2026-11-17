@@ -7,6 +7,8 @@ enum class PropertyType { string, number, bigint, boolean, null, concept_instanc
 enum class HandleMode { overlay, cow };
 enum class Required { required, optional };
 enum class Pinning { live, fixed };
+enum class SnapshotState { visible, committed };
+enum class ClosureState { open, closed };
 enum class InTransaction { open, none };
 
 inline constexpr std::string_view type_name(PropertyType type) {

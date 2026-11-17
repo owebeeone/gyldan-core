@@ -42,6 +42,14 @@ class StubHandle : public gyldan::core::HandleProvider<> {
         throw std::logic_error("unused test seam");
     }
 
+    gyldan::core::ClosureState closure() const override {
+        throw std::logic_error("unused test seam");
+    }
+
+    gyldan::core::ViewIdentity view_identity() const override {
+        throw std::logic_error("unused test seam");
+    }
+
     handle_type at(ChangeNumber) const override {
         throw std::logic_error("unused test seam");
     }
@@ -53,6 +61,11 @@ class StubHandle : public gyldan::core::HandleProvider<> {
     handle_type fixed() const override {
         throw std::logic_error("unused test seam");
     }
+
+    handle_type snapshot(gyldan::core::SnapshotState) const override {
+        throw std::logic_error("unused test seam");
+    }
+    handle_type ancestor(const Uuid &) const override { throw std::logic_error("unused test seam"); }
 
     handle_type create_handle(HandleMode) override {
         throw std::logic_error("unused test seam");
@@ -178,6 +191,10 @@ class StubHandle : public gyldan::core::HandleProvider<> {
     }
 
     std::vector<LayerChange> changes_touching(const std::vector<PropertyRef> &) const override {
+        throw std::logic_error("unused test seam");
+    }
+
+    std::vector<PropertyRef> changed_properties(const LayerChange &) const override {
         throw std::logic_error("unused test seam");
     }
 

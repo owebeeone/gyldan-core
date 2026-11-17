@@ -39,6 +39,8 @@ struct ViewIdentity {
     Version version;
     // An opaque, session-only pending revision identity; never a reopen token.
     std::optional<Uuid> pending_revision;
+    std::optional<Uuid> transaction_uuid = std::nullopt;
+    RevisionNumber revision = RevisionNumber::initial();
     friend bool operator==(const ViewIdentity &, const ViewIdentity &) = default;
 };
 

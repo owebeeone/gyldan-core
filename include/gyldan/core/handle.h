@@ -21,6 +21,7 @@ struct ModelTraits : FoundationTraits {
     using history_cursor_type = HistoryCursor;
     using layer_change_type = LayerChange;
     using property_ref_type = PropertyRef;
+    using view_identity_type = ViewIdentity;
 };
 template <class Traits = ModelTraits> class BasicHandle;
 
@@ -39,6 +40,7 @@ template <class Traits = ModelTraits> class HandleProvider {
     using HistoryCursor = typename Traits::history_cursor_type;
     using LayerChange = typename Traits::layer_change_type;
     using PropertyRef = typename Traits::property_ref_type;
+    using ViewIdentity = typename Traits::view_identity_type;
     using handle_type = BasicHandle<Traits>;
     virtual ~HandleProvider() = default;
     virtual Uuid uuid() const = 0;
@@ -47,9 +49,13 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual std::string label() const = 0;
     virtual Version version() const = 0;
     virtual Pinning pinning() const = 0;
+    virtual ClosureState closure() const = 0;
+    virtual ViewIdentity view_identity() const = 0;
     virtual handle_type at(ChangeNumber change) const = 0;
     virtual handle_type at(const Version &view) const = 0;
     virtual handle_type fixed() const = 0;
+    virtual handle_type snapshot(SnapshotState state) const = 0;
+    virtual handle_type ancestor(const Uuid &handle) const = 0;
     virtual handle_type create_handle(HandleMode mode) = 0;
     virtual std::vector<handle_type> children() const = 0;
     virtual void close() = 0;
@@ -91,6 +97,7 @@ template <class Traits = ModelTraits> class HandleProvider {
                                                      const LayerChange &before) const = 0;
     virtual std::vector<LayerChange>
     changes_touching(const std::vector<PropertyRef> &selection) const = 0;
+    virtual std::vector<PropertyRef> changed_properties(const LayerChange &change) const = 0;
     virtual ChangeNumber merge_to_parent(const std::vector<PropertyRef> &selection) = 0;
     virtual ChangeNumber merge_all_to_parent() = 0;
 };
@@ -110,6 +117,7 @@ template <class Traits> class BasicHandle {
     using HistoryCursor = typename Traits::history_cursor_type;
     using LayerChange = typename Traits::layer_change_type;
     using PropertyRef = typename Traits::property_ref_type;
+    using ViewIdentity = typename Traits::view_identity_type;
     using handle_type = BasicHandle;
 
     explicit BasicHandle(std::shared_ptr<HandleProvider<Traits>> provider)
@@ -143,6 +151,14 @@ template <class Traits> class BasicHandle {
         return provider().pinning();
     }
 
+    ClosureState closure() const {
+        return provider().closure();
+    }
+
+    ViewIdentity view_identity() const {
+        return provider().view_identity();
+    }
+
     handle_type at(ChangeNumber change) const {
         return provider().at(change);
     }
@@ -154,6 +170,11 @@ template <class Traits> class BasicHandle {
     handle_type fixed() const {
         return provider().fixed();
     }
+
+    handle_type snapshot(SnapshotState state = SnapshotState::visible) const {
+        return provider().snapshot(state);
+    }
+    handle_type ancestor(const Uuid &handle) const { return provider().ancestor(handle); }
 
     handle_type create_handle(HandleMode mode) {
         return provider().create_handle(mode);
@@ -284,6 +305,10 @@ template <class Traits> class BasicHandle {
 
     std::vector<LayerChange> changes_touching(const std::vector<PropertyRef> &selection) const {
         return provider().changes_touching(selection);
+    }
+
+    std::vector<PropertyRef> changed_properties(const LayerChange &change) const {
+        return provider().changed_properties(change);
     }
 
     ChangeNumber merge_to_parent(const std::vector<PropertyRef> &selection) {
