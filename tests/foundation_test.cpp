@@ -105,6 +105,16 @@ class ObservedBigInt {
 struct AlternateTraits : c::FoundationTraits {
     using bigint_type = ObservedBigInt;
 };
+
+struct CustomIntegerTag;
+struct CustomIntegerTraits : c::FoundationTraits {
+    using integer_type = c::SignedValue<CustomIntegerTag>;
+};
+
+struct NarrowIntegerTag;
+struct NarrowIntegerTraits : c::FoundationTraits {
+    using integer_type = c::SignedValue<NarrowIntegerTag, std::int32_t>;
+};
 } // namespace
 
 TEST(Values, KindsRemainDistinctAtEqualNumericValues) {
@@ -221,6 +231,50 @@ TEST(Keys, AllSmallIntegerRepresentationsAreCanonical) {
         EXPECT_EQ(*z.as_index(), integer(value));
         EXPECT_FALSE(z.is_large_integer());
     }
+}
+
+TEST(Keys, CustomIntegerBindingKeepsPositionsAndBigintsCanonical) {
+    using K = c::BasicKey<CustomIntegerTraits>;
+    using Hash = std::hash<K>;
+    for (const auto value :
+         {std::numeric_limits<std::int64_t>::min(), std::int64_t{0},
+          std::numeric_limits<std::int64_t>::max()}) {
+        const auto big = c::BigInt::from_int64(value);
+        const auto from_position = K::index(c::NumericCodec::position(value));
+        const auto from_copy = K::integer(big);
+        const auto from_move = K::integer(c::BigInt::from_int64(value));
+        EXPECT_EQ(from_position, from_copy);
+        EXPECT_EQ(from_position, from_move);
+        EXPECT_EQ(Hash{}(from_position), Hash{}(from_copy));
+        const auto index = from_position.as_index();
+        ASSERT_TRUE(index.has_value());
+        EXPECT_EQ(*index, c::NumericCodec::signed_from_external<CustomIntegerTag>(value));
+        EXPECT_EQ(from_position.as_integer(), big);
+    }
+}
+
+TEST(Keys, NarrowIntegerBindingKeepsOutOfRangeKeysInBigintForm) {
+    using K = c::BasicKey<NarrowIntegerTraits>;
+    constexpr std::int64_t minimum = std::numeric_limits<std::int32_t>::min();
+    constexpr std::int64_t maximum = std::numeric_limits<std::int32_t>::max();
+    const auto low = K::index(c::NumericCodec::position(minimum - 1));
+    const auto high = K::index(c::NumericCodec::position(maximum + 1));
+    const auto low_big = c::BigInt::from_int64(minimum - 1);
+    const auto high_big = c::BigInt::from_int64(maximum + 1);
+    EXPECT_EQ(low, K::integer(low_big));
+    EXPECT_EQ(high, K::integer(c::BigInt::from_int64(maximum + 1)));
+    EXPECT_EQ(low.as_integer(), low_big);
+    EXPECT_EQ(high.as_integer(), high_big);
+    EXPECT_FALSE(low.as_index().has_value());
+    EXPECT_FALSE(high.as_index().has_value());
+
+    const auto min_index = K::index(c::NumericCodec::position(minimum));
+    const auto max_index = K::index(c::NumericCodec::position(maximum));
+    ASSERT_TRUE(min_index.as_index().has_value());
+    ASSERT_TRUE(max_index.as_index().has_value());
+    EXPECT_LT(low, min_index);
+    EXPECT_LT(min_index, max_index);
+    EXPECT_LT(max_index, high);
 }
 
 TEST(Keys, WideIntegerOrderAtBothInt64Boundaries) {
@@ -400,7 +454,7 @@ TEST(Builtins, UuidsMatchPublishedRequirementFixtures) {
         "3b650e6c-8467-543d-9771-ce9113cac802", "9def06b4-4e4e-5edf-8033-83e667f95a0e",
         "de459e6c-f541-56ae-a09b-4041d4637ca0", "730dfd35-5027-5b06-b70d-189adc16e666",
         "987953db-2d6c-50d9-9675-07bce176a9d0", "4229c350-b547-58b5-90ca-1f163f853645",
-        "bb61bdfb-580f-5566-801a-a8c3bcae1686"};
+        "bb61bdfb-580f-5566-801a-a8c3bcae1686", "e470b9aa-3089-5cf8-a103-06d497f91c29"};
     const auto instances = b::instances();
     ASSERT_EQ(instances.size(), expected.size());
     for (auto a = instances.begin(); a != instances.end(); ++a) {
@@ -412,7 +466,7 @@ TEST(Builtins, UuidsMatchPublishedRequirementFixtures) {
 
 TEST(Builtins, BootstrapGraphIsCompleteOwnedAndSelfDescribing) {
     auto instances = b::instances();
-    ASSERT_EQ(instances.size(), 13U);
+    ASSERT_EQ(instances.size(), 14U);
     std::set<c::Uuid> ids;
     for (const auto &instance : instances) {
         EXPECT_TRUE(ids.insert(instance.identity).second);
@@ -430,7 +484,7 @@ TEST(Builtins, BootstrapGraphIsCompleteOwnedAndSelfDescribing) {
     EXPECT_EQ(instances.front().concept_identity, b::concept_id);
     EXPECT_EQ(instances.at(1).concept_identity, b::concept_id);
     EXPECT_EQ(instances.front().properties.size(), 6U);
-    EXPECT_EQ(instances.at(1).properties.size(), 11U);
+    EXPECT_EQ(instances.at(1).properties.size(), 12U);
     for (const auto &definition : b::definitions) {
         const auto found = std::find_if(instances.begin(), instances.end(), [&](const auto &item) {
             return item.identity == definition.identity;
@@ -440,6 +494,13 @@ TEST(Builtins, BootstrapGraphIsCompleteOwnedAndSelfDescribing) {
         EXPECT_EQ(slot(*found, "required")->as_boolean(),
                   definition.required == c::Required::required);
         EXPECT_EQ(slot(*found, "default"), nullptr);
+        const auto validator = slot(*found, "validator");
+        if (definition.validator) {
+            ASSERT_NE(validator, nullptr);
+            EXPECT_EQ(validator->as_string(), *definition.validator);
+        } else {
+            EXPECT_EQ(validator, nullptr);
+        }
         EXPECT_EQ(slot(instances.front(), "properties",
                        c::Key::text(std::string(definition.name))) != nullptr,
                   definition.applies_to(b::concept_id));

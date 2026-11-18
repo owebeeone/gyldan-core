@@ -22,8 +22,13 @@ template <class Tag, std::signed_integral Representation = std::int64_t> class S
 
   private:
     friend struct NumericCodec;
+    friend struct base::NumberAccess;
 
     explicit constexpr SignedValue(Representation value) noexcept : value_(value) {}
+
+    static constexpr SignedValue from_representation(Representation value) noexcept {
+        return SignedValue(value);
+    }
 
     Representation value_;
 };

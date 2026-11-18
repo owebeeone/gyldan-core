@@ -22,6 +22,9 @@ inline constexpr Uuid shape_id = Uuid::parse("730dfd35-5027-5b06-b70d-189adc16e6
 inline constexpr Uuid element_type_id = Uuid::parse("987953db-2d6c-50d9-9675-07bce176a9d0");
 inline constexpr Uuid value_type_id = Uuid::parse("4229c350-b547-58b5-90ca-1f163f853645");
 inline constexpr Uuid target_concept_id = Uuid::parse("bb61bdfb-580f-5566-801a-a8c3bcae1686");
+inline constexpr Uuid validator_id = Uuid::parse("e470b9aa-3089-5cf8-a103-06d497f91c29");
+inline constexpr std::string_view name_validator =
+    R"({"op":"is_identifier","operand":{"kind":"$self"}})";
 
 inline constexpr BuiltinManifestVersion manifest_version = BuiltinManifestVersion::first();
 enum class Owner { concept_only, property_only, both };
@@ -40,6 +43,7 @@ struct Definition {
     Owner owner;
     std::optional<std::string_view> shape;
     std::optional<Uuid> target;
+    std::optional<std::string_view> validator = std::nullopt;
 
     constexpr bool applies_to(Uuid concept_identity) const noexcept {
         return (concept_identity == concept_id && owner != Owner::property_only) ||
@@ -51,7 +55,7 @@ inline constexpr std::array concepts{Concept{concept_id, "concept", "Concept"},
                                      Concept{property_id, "property", "Property"}};
 inline constexpr std::array definitions{
     Definition{name_id, "name", PropertyType::string, Required::required, Owner::both, std::nullopt,
-               std::nullopt},
+               std::nullopt, name_validator},
     Definition{python_name_id, "python_name", PropertyType::string, Required::optional, Owner::both,
                std::nullopt, std::nullopt},
     Definition{properties_id, "properties", PropertyType::concept_instance, Required::optional,
@@ -71,7 +75,9 @@ inline constexpr std::array definitions{
     Definition{value_type_id, "value_type", PropertyType::string, Required::optional,
                Owner::property_only, std::nullopt, std::nullopt},
     Definition{target_concept_id, "target_concept", PropertyType::concept_instance,
-               Required::optional, Owner::property_only, std::nullopt, std::nullopt}};
+               Required::optional, Owner::property_only, std::nullopt, std::nullopt},
+    Definition{validator_id, "validator", PropertyType::string, Required::optional,
+               Owner::property_only, std::nullopt, std::nullopt}};
 
 struct Instance {
     Uuid identity;
@@ -109,6 +115,10 @@ inline std::vector<Instance> instances() {
         if (item.target.has_value()) {
             instance.properties.push_back(
                 {"target_concept", Key::none(), Value::reference(*item.target)});
+        }
+        if (item.validator) {
+            instance.properties.push_back(
+                {"validator", Key::none(), Value::string(std::string(*item.validator))});
         }
         result.push_back(std::move(instance));
     }

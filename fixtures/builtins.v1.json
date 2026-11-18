@@ -24,7 +24,8 @@
       "type": "string",
       "required": true,
       "shape": null,
-      "target": null
+      "target": null,
+      "validator": "{\"op\":\"is_identifier\",\"operand\":{\"kind\":\"$self\"}}"
     },
     {
       "uuid": "5e829a95-8801-5c50-9123-a1505d8c44e2",
@@ -133,6 +134,17 @@
         "property"
       ],
       "type": "concept_instance",
+      "required": false,
+      "shape": null,
+      "target": null
+    },
+    {
+      "uuid": "e470b9aa-3089-5cf8-a103-06d497f91c29",
+      "name": "validator",
+      "on": [
+        "property"
+      ],
+      "type": "string",
       "required": false,
       "shape": null,
       "target": null

@@ -52,6 +52,9 @@ int main() {
         } else {
             std::cout << "null";
         }
+        if (item.validator) {
+            std::cout << ",\"validator\":" << std::quoted(std::string(*item.validator));
+        }
         std::cout << '}';
     }
     std::cout << "]}\n";
