@@ -25,6 +25,10 @@ struct ModelTraits : FoundationTraits {
 };
 template <class Traits = ModelTraits> class BasicHandle;
 
+namespace detail {
+struct ReadCapture;
+}
+
 template <class Traits = ModelTraits> class HandleProvider {
   public:
     using value_type = typename Traits::value_type;
@@ -102,6 +106,10 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual std::vector<PropertyRef> changed_properties(const LayerChange &change) const = 0;
     virtual ChangeNumber merge_to_parent(const std::vector<PropertyRef> &selection) = 0;
     virtual ChangeNumber merge_all_to_parent() = 0;
+
+  private:
+    friend struct detail::ReadCapture;
+    virtual handle_type capture_for_read(SnapshotState state) const = 0;
 };
 
 template <class Traits> class BasicHandle {
@@ -355,6 +363,8 @@ template <class Traits> class BasicHandle {
     }
 
   private:
+    friend struct detail::ReadCapture;
+
     HandleProvider<Traits> &provider() const {
         if (!provider_) {
             throw StateError(StateFault::no_provider);
@@ -364,6 +374,17 @@ template <class Traits> class BasicHandle {
 
     std::shared_ptr<HandleProvider<Traits>> provider_;
 };
+
+namespace detail {
+// Pin one coherent view for a read on an existing handle, including retained state.
+struct ReadCapture {
+    template <class Traits>
+    static BasicHandle<Traits> from(const BasicHandle<Traits> &handle,
+                                   SnapshotState state = SnapshotState::visible) {
+        return handle.provider().capture_for_read(state);
+    }
+};
+} // namespace detail
 
 using Handle = BasicHandle<>;
 } // namespace gyldan::core

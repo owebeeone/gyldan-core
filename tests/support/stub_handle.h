@@ -210,5 +210,10 @@ class StubHandle : public gyldan::core::HandleProvider<> {
     ChangeNumber merge_all_to_parent() override {
         throw std::logic_error("unused test seam");
     }
+
+  private:
+    handle_type capture_for_read(gyldan::core::SnapshotState) const override {
+        throw std::logic_error("unused test seam");
+    }
 };
 } // namespace core_fixture
