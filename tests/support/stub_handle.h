@@ -112,6 +112,11 @@ class StubHandle : public gyldan::core::HandleProvider<> {
         throw std::logic_error("unused test seam");
     }
 
+    Uuid create_property_definition(const Uuid &, std::string_view,
+                                    const std::vector<InitialProperty> &) override {
+        throw std::logic_error("unused test seam");
+    }
+
     bool concept_is_a(const Uuid &, const Uuid &) const override {
         throw std::logic_error("unused test seam");
     }

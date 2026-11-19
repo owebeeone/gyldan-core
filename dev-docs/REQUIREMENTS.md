@@ -594,6 +594,12 @@ either.
   values in one call. Each is checked as a write is. If the name or any
   initial value is refused, nothing of the instance remains in the
   transaction.
+  `create_property_definition` creates a property definition and attaches it
+  to the named owner concept under the supplied name in one call. The name
+  is supplied separately from the initial properties. The call requires an
+  available name and validates the definition and its attachment, including
+  conflicts in descendant concepts, before admitting either to the pending
+  transaction.
 - **CORE-95.** A call that takes a concept raises a value error for an
   instance that is not a concept and a key error for one the handle cannot
   see. A concept is a concept of itself: asked whether it is, or extends,
@@ -877,6 +883,8 @@ public:
     virtual std::string concept_name(const Uuid& of_concept) const = 0;                // CORE-97
     virtual Uuid create_instance(const Uuid& of_concept, std::string_view name,
                                  const std::vector<InitialProperty>& initial = {}) = 0; // CORE-90, CORE-91
+    virtual Uuid create_property_definition(const Uuid& owner, std::string_view name,
+                                            const std::vector<InitialProperty>& initial) = 0; // CORE-91
     virtual bool concept_is_a(const Uuid& of_concept, const Uuid& ancestor) const = 0;
 
     // Properties

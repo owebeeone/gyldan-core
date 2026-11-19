@@ -68,6 +68,8 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual std::string concept_name(const Uuid &concept_id) const = 0;
     virtual Uuid create_instance(const Uuid &concept_id, std::string_view name,
                                  const std::vector<InitialProperty> &initial) = 0;
+    virtual Uuid create_property_definition(const Uuid &owner, std::string_view name,
+                                            const std::vector<InitialProperty> &initial) = 0;
     virtual bool concept_is_a(const Uuid &concept_id, const Uuid &ancestor) const = 0;
     virtual std::optional<value_type> try_get(const Uuid &instance, std::string_view property,
                                               const key_type &key) const = 0;
@@ -222,6 +224,11 @@ template <class Traits> class BasicHandle {
     Uuid create_instance(const Uuid &concept_id, std::string_view name,
                          const std::vector<InitialProperty> &initial = {}) {
         return provider().create_instance(concept_id, name, initial);
+    }
+
+    Uuid create_property_definition(const Uuid &owner, std::string_view name,
+                                    const std::vector<InitialProperty> &initial) {
+        return provider().create_property_definition(owner, name, initial);
     }
 
     bool concept_is_a(const Uuid &concept_id, const Uuid &ancestor) const {
