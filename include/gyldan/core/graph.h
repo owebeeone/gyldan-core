@@ -14,12 +14,16 @@
 // The semantics are those of the reference evaluator in Core Py
 // (gyldan_core.graph) and of dev-docs/LENS_QUERY_DESIGN.md in the workspace
 // root; the lens conformance cases check both against an independent oracle.
-// Status: first native stage. Each evaluation reads through the handle; there
-// is no partial re-evaluation yet.
+// `evaluate_tracked` keeps, for every operator node and every projected
+// record, the result and what producing it read. `advance` moves a tracked
+// selection to a newer view: it collects the slots written and the instances
+// created between the two versions, re-evaluates only the nodes and
+// projections whose read sets they meet, and reports the delta.
 #pragma once
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -117,6 +121,7 @@ struct Record {
     Detail detail = Detail::ref;
     // Projected fields in delivery order; absent values are left out.
     std::vector<std::pair<std::string, Value>> values;
+    friend bool operator==(const Record &, const Record &) = default;
 };
 
 // What one evaluation read. `reads` are (instance, property) slots; `whole`
@@ -129,6 +134,15 @@ struct Dependencies {
     std::set<Uuid> whole;
     std::set<std::pair<Uuid, std::string>> inward;
     std::set<Uuid> scans;
+
+    void merge(const Dependencies &other) {
+        reads.insert(other.reads.begin(), other.reads.end());
+        whole.insert(other.whole.begin(), other.whole.end());
+        inward.insert(other.inward.begin(), other.inward.end());
+        scans.insert(other.scans.begin(), other.scans.end());
+    }
+
+    friend bool operator==(const Dependencies &, const Dependencies &) = default;
 };
 
 struct Result {
@@ -139,24 +153,333 @@ struct Result {
 
 using Identities = std::set<Uuid>;
 
+// One operator node's result and what producing it read, its inputs included.
+struct NodeMemo {
+    Identities result;
+    Dependencies dependencies;
+};
+
+// A result plus what is needed to advance it. `nodes` is indexed by each
+// node's position in a pre-order walk of the selection's rules, so a tracked
+// result must be advanced with the same selection and parameters.
+struct Tracked {
+    Result result;
+    std::vector<std::optional<NodeMemo>> nodes;
+    std::map<Uuid, Dependencies> projections;
+};
+
+struct Delta {
+    Version from;
+    Version to;
+    std::map<Uuid, Record> added;
+    std::set<Uuid> removed;
+    std::map<Uuid, Record> updated;
+
+    bool empty() const noexcept {
+        return added.empty() && removed.empty() && updated.empty();
+    }
+};
+
+// `affected` is false when nothing changed between the versions met the read
+// set, and nothing was evaluated. The counts say how much work was reused.
+struct Advance {
+    Delta delta;
+    Tracked tracked;
+    bool affected = false;
+    std::size_t nodes_evaluated = 0;
+    std::size_t nodes_reused = 0;
+    std::size_t projections_evaluated = 0;
+    std::size_t projections_reused = 0;
+};
+
+// The slots written and the instances created between two versions of one
+// handle, across every layer visible in `to`. `complete` is false when `to` is
+// not at or after `from` in every layer; nothing can then be reused.
+struct Changes {
+    std::set<std::pair<Uuid, std::string>> slots;
+    std::set<Uuid> created;
+    bool complete = true;
+};
+
+template <class Traits>
+Changes changes_between(const BasicHandle<Traits> &handle, const Version &from, const Version &to) {
+    Changes changes;
+    std::map<Uuid, std::uint64_t> start;
+    for (const auto &layer : from.layers()) {
+        start.emplace(layer.handle, NumericCodec::to_external(layer.change));
+    }
+    std::set<Uuid> present;
+    for (const auto &layer : to.layers()) {
+        present.insert(layer.handle);
+        const auto last = NumericCodec::to_external(layer.change);
+        const auto known = start.find(layer.handle);
+        if (known != start.end() && known->second > last) {
+            changes.complete = false;
+            return changes;
+        }
+        for (std::uint64_t number = known == start.end() ? 0 : known->second + 1; number <= last;
+             ++number) {
+            const LayerChange change{layer.handle,
+                                     NumericCodec::from_external<ChangeNumber>(number)};
+            try {
+                for (const auto &slot : handle.changed_properties(change)) {
+                    changes.slots.emplace(slot.instance, slot.property);
+                }
+                for (const auto &instance : handle.created_instances(change)) {
+                    changes.created.insert(instance);
+                }
+            } catch (const KeyError &error) {
+                if (error.reason() != KeyFault::unknown_change) {
+                    throw;
+                }
+            }
+        }
+    }
+    for (const auto &layer : from.layers()) {
+        if (!present.contains(layer.handle)) {
+            changes.complete = false;
+        }
+    }
+    return changes;
+}
+
 namespace detail {
+
+// Whether a set of changes can alter what a read set describes, judged in the
+// newer view.
+template <class Traits> class ChangeTest {
+  public:
+    ChangeTest(BasicHandle<Traits> handle, const Changes &changes)
+        : handle_(std::move(handle)), changes_(changes) {
+        for (const auto &[instance, property] : changes_.slots) {
+            touched_.insert(instance);
+        }
+    }
+
+    bool affects(const Dependencies &found) {
+        if (!changes_.complete) {
+            return true;
+        }
+        for (const auto &slot : changes_.slots) {
+            if (found.reads.contains(slot) || found.whole.contains(slot.first)) {
+                return true;
+            }
+            for (const auto &[concept_id, property] : found.inward) {
+                if (property == slot.second && is_a(slot.first, concept_id)) {
+                    return true;
+                }
+            }
+        }
+        // A scanned concept gains a member when one is created, and its
+        // filtered members change when any of their slots do.
+        for (const auto &concept_id : found.scans) {
+            for (const auto &instance : touched_) {
+                if (is_a(instance, concept_id)) {
+                    return true;
+                }
+            }
+            for (const auto &instance : changes_.created) {
+                if (is_a(instance, concept_id)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+  private:
+    bool is_a(const Uuid &instance, const Uuid &ancestor) {
+        const auto key = std::pair{instance, ancestor};
+        if (const auto known = is_a_.find(key); known != is_a_.end()) {
+            return known->second;
+        }
+        bool result = false;
+        try {
+            result = handle_.concept_is_a(handle_.concept_of(instance), ancestor);
+        } catch (const KeyError &) {
+        }
+        is_a_.emplace(key, result);
+        return result;
+    }
+
+    BasicHandle<Traits> handle_;
+    const Changes &changes_;
+    std::set<Uuid> touched_;
+    std::map<std::pair<Uuid, Uuid>, bool> is_a_;
+};
 
 template <class Traits> class Evaluation {
   public:
     using HandleType = BasicHandle<Traits>;
 
-    Evaluation(HandleType handle, const Parameters &parameters)
-        : handle_(std::move(handle)), parameters_(parameters) {}
+    // `prior` and `test`, when given, let nodes and projections whose read
+    // sets no change meets be reused from an earlier evaluation.
+    Evaluation(HandleType handle, const Selection *selection, const Parameters &parameters,
+               const Tracked *prior = nullptr, ChangeTest<Traits> *test = nullptr)
+        : handle_(std::move(handle)), parameters_(parameters), prior_(prior), test_(test) {
+        frames_.emplace_back();
+        if (selection) {
+            for (const auto &rule : selection->rules) {
+                if (!rule.set) {
+                    throw ValueError(ValueFault::invalid_condition);
+                }
+                number(*rule.set);
+            }
+        }
+        memo_.resize(index_.size());
+        if (prior_ && prior_->nodes.size() != memo_.size()) {
+            throw ValueError(ValueFault::invalid_condition);
+        }
+    }
 
     const HandleType &handle() const noexcept {
         return handle_;
     }
 
-    Dependencies &dependencies() noexcept {
-        return dependencies_;
+    std::size_t nodes_evaluated() const noexcept {
+        return evaluated_;
+    }
+
+    std::size_t nodes_reused() const noexcept {
+        return reused_;
+    }
+
+    std::vector<std::optional<NodeMemo>> take_nodes() {
+        return std::move(memo_);
+    }
+
+    // What everything outside a node frame read since the last call.
+    Dependencies take_frame() {
+        auto top = std::move(frames_.back());
+        frames_.back() = {};
+        return top;
     }
 
     Identities set(const Node &node) {
+        const auto position = index_.find(&node);
+        if (position == index_.end()) {
+            return compute(node);
+        }
+        const auto index = position->second;
+        if (memo_[index]) {
+            frames_.back().merge(memo_[index]->dependencies);
+            return memo_[index]->result;
+        }
+        if (prior_ && test_ && prior_->nodes[index] &&
+            !test_->affects(prior_->nodes[index]->dependencies)) {
+            adopt(node);
+            ++reused_;
+            frames_.back().merge(memo_[index]->dependencies);
+            return memo_[index]->result;
+        }
+        frames_.emplace_back();
+        auto result = compute(node);
+        auto found = std::move(frames_.back());
+        frames_.pop_back();
+        frames_.back().merge(found);
+        memo_[index] = NodeMemo{result, std::move(found)};
+        ++evaluated_;
+        return result;
+    }
+
+    Uuid concept_of(const Uuid &identity) {
+        if (const auto known = concepts_of_.find(identity); known != concepts_of_.end()) {
+            return known->second;
+        }
+        const auto concept_id = handle_.concept_of(identity);
+        concepts_of_.emplace(identity, concept_id);
+        return concept_id;
+    }
+
+    // The value of a single-valued slot, recorded in the read set. A record
+    // whose concept does not define the property simply has no value.
+    const std::optional<Value> &value(const Uuid &identity, const std::string &property) {
+        auto key = std::pair{identity, property};
+        frames_.back().reads.insert(key);
+        if (const auto known = values_.find(key); known != values_.end()) {
+            return known->second;
+        }
+        std::optional<Value> found;
+        try {
+            found = handle_.try_get(identity, property, Key::none());
+        } catch (const KeyError &) {
+        } catch (const ValueError &) {
+        }
+        return values_.emplace(std::move(key), std::move(found)).first->second;
+    }
+
+    std::vector<std::pair<std::string, Value>> fields(const Uuid &identity, Detail detail,
+                                                      const Selection &selection) {
+        std::vector<std::pair<std::string, Value>> values;
+        if (detail == Detail::ref) {
+            return values;
+        }
+        auto &found = frames_.back();
+        const auto concept_id = concept_of(identity);
+        // Reading a concept's definitions reads the concept and definition
+        // records as a whole: any change to them can change the projection.
+        found.whole.insert(concept_id);
+        std::vector<std::string> names;
+        if (detail == Detail::full) {
+            for (const auto &definition : handle_.all_property_definitions(concept_id)) {
+                found.whole.insert(definition.definition);
+                names.push_back(definition.name);
+            }
+            // Inherited definitions come from ancestor concepts; a definition
+            // added to an ancestor changes this projection without touching
+            // this concept. Concepts that references target do not matter.
+            for (const auto &ancestor : lineage(concept_id)) {
+                found.whole.insert(ancestor);
+            }
+            std::sort(names.begin(), names.end());
+            names.erase(std::unique(names.begin(), names.end()), names.end());
+        } else {
+            const auto name = handle_.try_get(concept_id, "name", Key::none());
+            if (name && name->is_string()) {
+                if (const auto listed = selection.summaries.find(name->as_string());
+                    listed != selection.summaries.end()) {
+                    names = listed->second;
+                }
+            }
+        }
+        for (const auto &name : names) {
+            if (const auto &value_found = value(identity, name)) {
+                values.emplace_back(name, *value_found);
+            }
+        }
+        return values;
+    }
+
+  private:
+    // Carry a reused node's memo, and those of the nodes under it, forward,
+    // so the next advance can reuse them too.
+    void adopt(const Node &node) {
+        const auto index = index_.at(&node);
+        if (memo_[index]) {
+            return;
+        }
+        memo_[index] = prior_->nodes[index];
+        if (node.source) {
+            adopt(*node.source);
+        }
+        for (const auto &part : node.parts) {
+            adopt(*part);
+        }
+    }
+
+    void number(const Node &node) {
+        if (!index_.emplace(&node, index_.size()).second) {
+            return;
+        }
+        if (node.source) {
+            number(*node.source);
+        }
+        for (const auto &part : node.parts) {
+            number(required(part));
+        }
+    }
+
+    Identities compute(const Node &node) {
         switch (node.kind) {
         case NodeKind::ids: {
             Identities found;
@@ -172,7 +495,7 @@ template <class Traits> class Evaluation {
         }
         case NodeKind::scan: {
             const auto concept_id = concept_named(node.concept_name);
-            dependencies_.scans.insert(concept_id);
+            frames_.back().scans.insert(concept_id);
             return node.condition ? collect(handle_.find(concept_id, *node.condition))
                                   : collect(handle_.instances_of(concept_id));
         }
@@ -218,74 +541,6 @@ template <class Traits> class Evaluation {
         throw ValueError(ValueFault::invalid_condition);
     }
 
-    Uuid concept_of(const Uuid &identity) {
-        if (const auto known = concepts_of_.find(identity); known != concepts_of_.end()) {
-            return known->second;
-        }
-        const auto concept_id = handle_.concept_of(identity);
-        concepts_of_.emplace(identity, concept_id);
-        return concept_id;
-    }
-
-    // The value of a single-valued slot, recorded in the read set. A record
-    // whose concept does not define the property simply has no value.
-    const std::optional<Value> &value(const Uuid &identity, const std::string &property) {
-        auto key = std::pair{identity, property};
-        dependencies_.reads.insert(key);
-        if (const auto known = values_.find(key); known != values_.end()) {
-            return known->second;
-        }
-        std::optional<Value> found;
-        try {
-            found = handle_.try_get(identity, property, Key::none());
-        } catch (const KeyError &) {
-        } catch (const ValueError &) {
-        }
-        return values_.emplace(std::move(key), std::move(found)).first->second;
-    }
-
-    std::vector<std::pair<std::string, Value>> fields(const Uuid &identity, Detail detail,
-                                                      const Selection &selection) {
-        std::vector<std::pair<std::string, Value>> values;
-        if (detail == Detail::ref) {
-            return values;
-        }
-        const auto concept_id = concept_of(identity);
-        // Reading a concept's definitions reads the concept and definition
-        // records as a whole: any change to them can change the projection.
-        dependencies_.whole.insert(concept_id);
-        std::vector<std::string> names;
-        if (detail == Detail::full) {
-            for (const auto &definition : handle_.all_property_definitions(concept_id)) {
-                dependencies_.whole.insert(definition.definition);
-                names.push_back(definition.name);
-            }
-            // Inherited definitions come from ancestor concepts; a definition
-            // added to an ancestor changes this projection without touching
-            // this concept.
-            for (const auto &ancestor : lineage(concept_id)) {
-                dependencies_.whole.insert(ancestor);
-            }
-            std::sort(names.begin(), names.end());
-            names.erase(std::unique(names.begin(), names.end()), names.end());
-        } else {
-            const auto name = handle_.try_get(concept_id, "name", Key::none());
-            if (name && name->is_string()) {
-                if (const auto listed = selection.summaries.find(name->as_string());
-                    listed != selection.summaries.end()) {
-                    names = listed->second;
-                }
-            }
-        }
-        for (const auto &name : names) {
-            if (const auto &found = value(identity, name)) {
-                values.emplace_back(name, *found);
-            }
-        }
-        return values;
-    }
-
-  private:
     template <class T> static const T &required(const std::shared_ptr<const T> &part) {
         if (!part) {
             throw ValueError(ValueFault::invalid_condition);
@@ -356,7 +611,7 @@ template <class Traits> class Evaluation {
                 targets.push_back(Value::reference(identity));
             }
             const auto concept_id = concept_named(hop.concept_name);
-            dependencies_.inward.emplace(concept_id, hop.property);
+            frames_.back().inward.emplace(concept_id, hop.property);
             reached = collect(
                 handle_.find(concept_id, Conditions::leaf(hop.property,
                                                           Conditions::one_of(std::move(targets)))));
@@ -412,7 +667,7 @@ template <class Traits> class Evaluation {
         std::vector<std::string> properties;
         condition_properties(*predicate.condition, properties);
         for (auto &property : properties) {
-            dependencies_.reads.emplace(identity, std::move(property));
+            frames_.back().reads.emplace(identity, std::move(property));
         }
         const auto concept_id = concept_of(identity);
         auto key = std::pair{&predicate, concept_id};
@@ -466,34 +721,25 @@ template <class Traits> class Evaluation {
 
     HandleType handle_;
     const Parameters &parameters_;
-    Dependencies dependencies_;
+    const Tracked *prior_;
+    ChangeTest<Traits> *test_;
+    std::vector<Dependencies> frames_;
+    std::map<const Node *, std::size_t> index_;
+    std::vector<std::optional<NodeMemo>> memo_;
+    std::size_t evaluated_ = 0;
+    std::size_t reused_ = 0;
     std::map<std::string, Uuid> concepts_;
     std::map<Uuid, Uuid> concepts_of_;
     std::map<std::pair<Uuid, std::string>, std::optional<Value>> values_;
     std::map<std::pair<const Predicate *, Uuid>, Identities> matches_;
 };
 
-} // namespace detail
-
-// The identities one set expression selects in `handle`'s view.
 template <class Traits>
-Identities evaluate_set(const BasicHandle<Traits> &handle, const Node &node,
-                        const Parameters &parameters = {}) {
-    detail::Evaluation<Traits> evaluation(core::detail::ReadCapture::from(handle), parameters);
-    return evaluation.set(node);
-}
-
-// Evaluate every rule in one captured view of `handle`. A record reached by
-// several rules is delivered once, at the highest detail among them.
-template <class Traits>
-Result evaluate(const BasicHandle<Traits> &handle, const Selection &selection,
-                const Parameters &parameters = {}) {
-    detail::Evaluation<Traits> evaluation(core::detail::ReadCapture::from(handle), parameters);
+Advance run(const BasicHandle<Traits> &handle, const Selection &selection,
+            const Parameters &parameters, const Tracked *prior, ChangeTest<Traits> *test) {
+    Evaluation<Traits> evaluation(handle, &selection, parameters, prior, test);
     std::map<Uuid, Detail> levels;
     for (const auto &rule : selection.rules) {
-        if (!rule.set) {
-            throw ValueError(ValueFault::invalid_condition);
-        }
         for (const auto &identity : evaluation.set(*rule.set)) {
             auto [entry, inserted] = levels.emplace(identity, rule.detail);
             if (!inserted && rule.detail > entry->second) {
@@ -501,14 +747,119 @@ Result evaluate(const BasicHandle<Traits> &handle, const Selection &selection,
             }
         }
     }
-    Result result{evaluation.handle().version(), {}, {}};
+    Advance moved{{handle.version(), handle.version(), {}, {}, {}},
+                  {{handle.version(), {}, {}}, {}, {}}};
+    auto &tracked = moved.tracked;
+    tracked.result.dependencies = evaluation.take_frame();
     for (const auto &[identity, level] : levels) {
+        const Record *previous = nullptr;
+        const Dependencies *read = nullptr;
+        if (prior && test) {
+            const auto record = prior->result.records.find(identity);
+            const auto projection = prior->projections.find(identity);
+            if (record != prior->result.records.end() && record->second.detail == level &&
+                projection != prior->projections.end()) {
+                previous = &record->second;
+                read = &projection->second;
+            }
+        }
+        if (previous && !test->affects(*read)) {
+            tracked.result.records.emplace(identity, *previous);
+            tracked.projections.emplace(identity, *read);
+            tracked.result.dependencies.merge(*read);
+            ++moved.projections_reused;
+            continue;
+        }
         Record record{evaluation.concept_of(identity), level,
                       evaluation.fields(identity, level, selection)};
-        result.records.emplace(identity, std::move(record));
+        auto found = evaluation.take_frame();
+        tracked.result.dependencies.merge(found);
+        tracked.projections.emplace(identity, std::move(found));
+        tracked.result.records.emplace(identity, std::move(record));
+        ++moved.projections_evaluated;
     }
-    result.dependencies = std::move(evaluation.dependencies());
-    return result;
+    moved.nodes_evaluated = evaluation.nodes_evaluated();
+    moved.nodes_reused = evaluation.nodes_reused();
+    tracked.nodes = evaluation.take_nodes();
+    for (const auto &memo : tracked.nodes) {
+        if (memo) {
+            tracked.result.dependencies.merge(memo->dependencies);
+        }
+    }
+    return moved;
+}
+
+inline Delta diff(const std::map<Uuid, Record> &before, const std::map<Uuid, Record> &after,
+                  Version from, Version to) {
+    Delta delta{std::move(from), std::move(to), {}, {}, {}};
+    for (const auto &[identity, record] : after) {
+        const auto old = before.find(identity);
+        if (old == before.end()) {
+            delta.added.emplace(identity, record);
+        } else if (!(old->second == record)) {
+            delta.updated.emplace(identity, record);
+        }
+    }
+    for (const auto &[identity, record] : before) {
+        if (!after.contains(identity)) {
+            delta.removed.insert(identity);
+        }
+    }
+    return delta;
+}
+
+} // namespace detail
+
+// The identities one set expression selects in `handle`'s view.
+template <class Traits>
+Identities evaluate_set(const BasicHandle<Traits> &handle, const Node &node,
+                        const Parameters &parameters = {}) {
+    detail::Evaluation<Traits> evaluation(core::detail::ReadCapture::from(handle), nullptr,
+                                          parameters);
+    return evaluation.set(node);
+}
+
+// Evaluate every rule in one captured view of `handle`, keeping what each node
+// and projection read. A record reached by several rules is delivered once, at
+// the highest detail among them.
+template <class Traits>
+Tracked evaluate_tracked(const BasicHandle<Traits> &handle, const Selection &selection,
+                         const Parameters &parameters = {}) {
+    const auto view = core::detail::ReadCapture::from(handle);
+    return detail::run<Traits>(view, selection, parameters, nullptr, nullptr).tracked;
+}
+
+template <class Traits>
+Result evaluate(const BasicHandle<Traits> &handle, const Selection &selection,
+                const Parameters &parameters = {}) {
+    return evaluate_tracked(handle, selection, parameters).result;
+}
+
+// Move a tracked selection to `handle`'s current view. Nodes and projections
+// whose read sets no change between the two versions meets are reused; the
+// rest are evaluated again. When nothing is met at all, nothing is evaluated.
+// The result equals a fresh evaluation at the new view.
+template <class Traits>
+Advance advance(const BasicHandle<Traits> &handle, const Selection &selection,
+                const Parameters &parameters, const Tracked &previous) {
+    const auto view = core::detail::ReadCapture::from(handle);
+    const auto &from = previous.result.version;
+    const auto to = view.version();
+    const auto changes = changes_between(view, from, to);
+    detail::ChangeTest<Traits> test(view, changes);
+    if (changes.complete && !test.affects(previous.result.dependencies)) {
+        Advance moved{{from, to, {}, {}, {}}, previous};
+        moved.tracked.result.version = to;
+        moved.nodes_reused = static_cast<std::size_t>(
+            std::count_if(previous.nodes.begin(), previous.nodes.end(),
+                          [](const auto &memo) { return memo.has_value(); }));
+        moved.projections_reused = previous.projections.size();
+        return moved;
+    }
+    auto moved = detail::run<Traits>(view, selection, parameters, &previous, &test);
+    moved.affected = true;
+    moved.delta = detail::diff(previous.result.records, moved.tracked.result.records, from, to);
+    return moved;
 }
 
 } // namespace gyldan::core::graph

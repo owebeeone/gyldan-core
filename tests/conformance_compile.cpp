@@ -50,4 +50,8 @@ template class gtest_suite_GraphConformance_::StepFiltersReachedRecords<CompileW
 template class gtest_suite_GraphConformance_::DetailMergesToHighestAndProjects<CompileWorld>;
 template class gtest_suite_GraphConformance_::ReadSetCoversWhatTheEvaluationRead<CompileWorld>;
 template class gtest_suite_GraphConformance_::EachVersionStaysQueryable<CompileWorld>;
+template class gtest_suite_GraphConformance_::AdvanceReusesUntouchedNodesAndProjections<
+    CompileWorld>;
+template class gtest_suite_GraphConformance_::AdvanceSeesARecordCreatedWithNoValues<CompileWorld>;
+template class gtest_suite_GraphConformance_::AdvanceToAnOlderViewEvaluatesAgain<CompileWorld>;
 } // namespace gyldan::core::conformance

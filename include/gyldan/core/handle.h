@@ -104,6 +104,8 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual std::vector<LayerChange>
     changes_touching(const std::vector<PropertyRef> &selection) const = 0;
     virtual std::vector<PropertyRef> changed_properties(const LayerChange &change) const = 0;
+    // Instances created by one change, including any created with no slot set.
+    virtual std::vector<Uuid> created_instances(const LayerChange &change) const = 0;
     virtual ChangeNumber merge_to_parent(const std::vector<PropertyRef> &selection) = 0;
     virtual ChangeNumber merge_all_to_parent() = 0;
 
@@ -327,6 +329,10 @@ template <class Traits> class BasicHandle {
 
     std::vector<PropertyRef> changed_properties(const LayerChange &change) const {
         return provider().changed_properties(change);
+    }
+
+    std::vector<Uuid> created_instances(const LayerChange &change) const {
+        return provider().created_instances(change);
     }
 
     ChangeNumber merge_to_parent(const std::vector<PropertyRef> &selection) {

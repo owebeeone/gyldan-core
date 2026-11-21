@@ -203,6 +203,10 @@ class StubHandle : public gyldan::core::HandleProvider<> {
         throw std::logic_error("unused test seam");
     }
 
+    std::vector<Uuid> created_instances(const LayerChange &) const override {
+        throw std::logic_error("unused test seam");
+    }
+
     ChangeNumber merge_to_parent(const std::vector<PropertyRef> &) override {
         throw std::logic_error("unused test seam");
     }

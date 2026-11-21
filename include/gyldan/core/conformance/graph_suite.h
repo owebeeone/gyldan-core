@@ -321,9 +321,111 @@ TYPED_TEST_P(GraphConformance, EachVersionStaysQueryable) {
               before);
 }
 
+TYPED_TEST_P(GraphConformance, AdvanceReusesUntouchedNodesAndProjections) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    g::Selection selection;
+    selection.rules = {{"after_b", follow(ids({chain.ids.at("b")}), {next()}, 1, std::nullopt),
+                        g::Detail::summary}};
+    selection.summaries["Node"] = {"label"};
+    auto tracked = g::evaluate_tracked(h, selection);
+    const auto check = [&](const g::Advance &moved) {
+        const auto fresh = g::evaluate_tracked(h, selection);
+        EXPECT_EQ(moved.tracked.result.version, h.version());
+        EXPECT_EQ(moved.tracked.result.records, fresh.result.records);
+        EXPECT_EQ(moved.tracked.result.dependencies, fresh.result.dependencies);
+        tracked = moved.tracked;
+    };
+    const auto commit = [&](const char *name, const char *property, std::optional<Value> value) {
+        h.start_transaction();
+        if (value) {
+            h.set(chain.ids.at(name), property, Key::none(), *value);
+        } else {
+            h.remove(chain.ids.at(name), property);
+        }
+        (void)h.commit();
+    };
+
+    // a is outside the selection: nothing it holds was read.
+    commit("a", "label", Value::string("A"));
+    auto moved = g::advance(h, selection, {}, tracked);
+    EXPECT_FALSE(moved.affected);
+    EXPECT_TRUE(moved.delta.empty());
+    EXPECT_EQ(moved.nodes_evaluated, 0U);
+    check(moved);
+
+    // d's label is projected, not walked: the walk is reused.
+    commit("d", "label", Value::string("D"));
+    moved = g::advance(h, selection, {}, tracked);
+    EXPECT_TRUE(moved.affected);
+    EXPECT_EQ(labels(chain, {moved.delta.updated.begin()->first}), (Labels{"d"}));
+    EXPECT_EQ(moved.delta.updated.size(), 1U);
+    EXPECT_EQ(moved.nodes_evaluated, 0U);
+    EXPECT_EQ(moved.nodes_reused, 1U); // the walk; the identities under it come with it
+    EXPECT_EQ(moved.projections_evaluated, 1U);
+    EXPECT_EQ(moved.projections_reused, 1U);
+    check(moved);
+
+    // c's next is walked: the walk is evaluated again and d leaves.
+    commit("c", "next", std::nullopt);
+    moved = g::advance(h, selection, {}, tracked);
+    EXPECT_TRUE(moved.affected);
+    EXPECT_EQ(labels(chain, moved.delta.removed), (Labels{"d"}));
+    EXPECT_TRUE(moved.delta.added.empty());
+    EXPECT_EQ(moved.nodes_evaluated, 1U);
+    EXPECT_EQ(moved.nodes_reused, 1U);
+    check(moved);
+}
+
+TYPED_TEST_P(GraphConformance, AdvanceSeesARecordCreatedWithNoValues) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    g::Selection selection;
+    selection.rules = {{"tags", scan("Tag"), g::Detail::ref}};
+    const auto tracked = g::evaluate_tracked(h, selection);
+    h.start_transaction();
+    const auto bare = h.create_instance(chain.tag, "");
+    (void)h.commit();
+    const auto moved = g::advance(h, selection, {}, tracked);
+    EXPECT_TRUE(moved.affected);
+    ASSERT_EQ(moved.delta.added.size(), 1U);
+    EXPECT_EQ(moved.delta.added.begin()->first, bare);
+    EXPECT_EQ(moved.tracked.result.records, g::evaluate(h, selection).records);
+}
+
+TYPED_TEST_P(GraphConformance, AdvanceToAnOlderViewEvaluatesAgain) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const auto before = h.version();
+    g::Selection selection;
+    selection.rules = {
+        {"after_a", follow(ids({chain.ids.at("a")}), {next()}, 1, std::nullopt), g::Detail::ref}};
+    h.start_transaction();
+    h.remove(chain.ids.at("b"), "next");
+    (void)h.commit();
+    const auto tracked = g::evaluate_tracked(h, selection);
+    const auto moved = g::advance(h.at(before), selection, {}, tracked);
+    EXPECT_TRUE(moved.affected);
+    g::Identities added;
+    for (const auto &[id, record] : moved.delta.added) {
+        added.insert(id);
+    }
+    EXPECT_EQ(labels(chain, added), (Labels{"c", "d"}));
+    EXPECT_EQ(moved.tracked.result.records, g::evaluate(h.at(before), selection).records);
+}
+
 REGISTER_TYPED_TEST_SUITE_P(GraphConformance, FollowRepeatsBetweenBounds,
                             InwardStepsAndFanoutInIdentityOrder, SetAlgebraAndParameters,
                             Predicates, StepFiltersReachedRecords, DetailMergesToHighestAndProjects,
-                            ReadSetCoversWhatTheEvaluationRead, EachVersionStaysQueryable);
+                            ReadSetCoversWhatTheEvaluationRead, EachVersionStaysQueryable,
+                            AdvanceReusesUntouchedNodesAndProjections,
+                            AdvanceSeesARecordCreatedWithNoValues,
+                            AdvanceToAnOlderViewEvaluatesAgain);
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(GraphConformance);
 } // namespace gyldan::core::conformance
