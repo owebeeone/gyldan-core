@@ -1,4 +1,5 @@
 // Instantiate every reusable test body without registering a fake database.
+#include <gyldan/core/conformance/graph_suite.h>
 #include <gyldan/core/conformance/suite.h>
 
 namespace gyldan::core::conformance {
@@ -41,4 +42,12 @@ template class gtest_suite_CoreConformance_::
 template class gtest_suite_CoreConformance_::CloseKeepsReadsAndRefusesWrites<CompileWorld>;
 template class gtest_suite_CoreConformance_::LongRandomRunMatchesSmallIndependentMapAcrossReopen<
     CompileWorld>;
+template class gtest_suite_GraphConformance_::FollowRepeatsBetweenBounds<CompileWorld>;
+template class gtest_suite_GraphConformance_::InwardStepsAndFanoutInIdentityOrder<CompileWorld>;
+template class gtest_suite_GraphConformance_::SetAlgebraAndParameters<CompileWorld>;
+template class gtest_suite_GraphConformance_::Predicates<CompileWorld>;
+template class gtest_suite_GraphConformance_::StepFiltersReachedRecords<CompileWorld>;
+template class gtest_suite_GraphConformance_::DetailMergesToHighestAndProjects<CompileWorld>;
+template class gtest_suite_GraphConformance_::ReadSetCoversWhatTheEvaluationRead<CompileWorld>;
+template class gtest_suite_GraphConformance_::EachVersionStaysQueryable<CompileWorld>;
 } // namespace gyldan::core::conformance

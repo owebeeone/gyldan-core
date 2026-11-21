@@ -1,0 +1,329 @@
+// Graph selection operator conformance (gyldan/core/graph.h). Include only in
+// provider tests; GoogleTest is not a production dependency.
+//
+// These pin each operator on a small chain, a -> b -> c -> d through `next`,
+// with a Tag on b and c. They mirror gyldan-test-py/tests/test_graph_selection.py
+// for the Core Py reference evaluator; the whole-lens cases live in Core Py's
+// lens conformance (gyldan_core.conformance.lens_cases).
+#pragma once
+#include <iterator>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <gtest/gtest.h>
+#include "gyldan/core/builtins.h"
+#include "gyldan/core/conformance/suite.h"
+#include "gyldan/core/graph.h"
+
+namespace gyldan::core::conformance {
+
+struct Chain {
+    Uuid node;
+    Uuid tag;
+    std::map<std::string, Uuid> ids;
+    std::map<Uuid, std::string> names;
+};
+
+inline Uuid define(Handle &h, const Uuid &concept_id, const std::string &name,
+                   std::string_view type, std::optional<Uuid> target = std::nullopt) {
+    std::vector<InitialProperty> initial{
+        {"property_type", Key::none(), Value::string(std::string(type))},
+        {"required", Key::none(), Value::boolean(false)}};
+    if (target) {
+        initial.push_back({"target_concept", Key::none(), Value::reference(*target)});
+    }
+    const auto definition = h.create_instance(builtins::property_id, name, initial);
+    h.set(concept_id, "properties", Key::text(name), Value::reference(definition));
+    return definition;
+}
+
+inline Chain populate_chain(Handle &h) {
+    Chain chain;
+    h.start_transaction();
+    chain.node = h.create_instance(builtins::concept_id, "Node");
+    chain.tag = h.create_instance(builtins::concept_id, "Tag");
+    define(h, chain.node, "label", "string");
+    define(h, chain.node, "next", "concept_instance", chain.node);
+    define(h, chain.tag, "on", "concept_instance", chain.node);
+    for (const char *name : {"a", "b", "c", "d"}) {
+        const auto id = h.create_instance(chain.node, "");
+        h.set(id, "label", Key::none(), Value::string(name));
+        chain.ids[name] = id;
+        chain.names[id] = name;
+    }
+    const std::pair<const char *, const char *> links[] = {{"a", "b"}, {"b", "c"}, {"c", "d"}};
+    for (const auto &[first, second] : links) {
+        h.set(chain.ids[first], "next", Key::none(), Value::reference(chain.ids[second]));
+    }
+    for (const char *name : {"b", "c"}) {
+        const auto tagged = h.create_instance(chain.tag, "");
+        h.set(tagged, "on", Key::none(), Value::reference(chain.ids[name]));
+    }
+    (void)h.commit();
+    return chain;
+}
+
+namespace graph_cases {
+namespace g = graph;
+
+inline g::NodePtr ids(std::initializer_list<Uuid> items) {
+    auto node = std::make_shared<g::Node>();
+    node->kind = g::NodeKind::ids;
+    for (const auto &id : items) {
+        node->items.push_back({id, {}});
+    }
+    return node;
+}
+
+inline g::NodePtr param(std::string name) {
+    auto node = std::make_shared<g::Node>();
+    node->kind = g::NodeKind::ids;
+    node->items.push_back({std::nullopt, std::move(name)});
+    return node;
+}
+
+inline g::NodePtr scan(std::string concept_name) {
+    auto node = std::make_shared<g::Node>();
+    node->kind = g::NodeKind::scan;
+    node->concept_name = std::move(concept_name);
+    return node;
+}
+
+inline g::NodePtr follow(g::NodePtr source, g::Path steps, std::size_t min_repeat = 1,
+                         std::optional<std::size_t> max_repeat = 1, bool include_source = false,
+                         std::optional<std::size_t> fanout = std::nullopt) {
+    auto node = std::make_shared<g::Node>();
+    node->kind = g::NodeKind::follow;
+    node->source = std::move(source);
+    node->steps = std::move(steps);
+    node->min_repeat = min_repeat;
+    node->max_repeat = max_repeat;
+    node->include_source = include_source;
+    node->fanout = fanout;
+    return node;
+}
+
+inline g::NodePtr combine(g::NodeKind kind, std::vector<g::NodePtr> parts) {
+    auto node = std::make_shared<g::Node>();
+    node->kind = kind;
+    node->parts = std::move(parts);
+    return node;
+}
+
+inline g::NodePtr where(g::NodePtr source, g::PredicatePtr predicate) {
+    auto node = std::make_shared<g::Node>();
+    node->kind = g::NodeKind::where;
+    node->source = std::move(source);
+    node->predicate = std::move(predicate);
+    return node;
+}
+
+inline g::PredicatePtr exists(g::Path steps, bool negate = false) {
+    auto predicate = std::make_shared<g::Predicate>();
+    predicate->kind = g::PredicateKind::exists;
+    predicate->left = std::move(steps);
+    predicate->negate = negate;
+    return predicate;
+}
+
+inline g::PredicatePtr compare(g::Path left, g::Path right, bool equal) {
+    auto predicate = std::make_shared<g::Predicate>();
+    predicate->kind = g::PredicateKind::compare;
+    predicate->left = std::move(left);
+    predicate->right = std::move(right);
+    predicate->equal = equal;
+    return predicate;
+}
+
+inline g::PredicatePtr label_is(const char *label) {
+    auto predicate = std::make_shared<g::Predicate>();
+    predicate->kind = g::PredicateKind::condition;
+    predicate->condition = Conditions::leaf("label", Conditions::equals(Value::string(label)));
+    return predicate;
+}
+
+inline g::Step next() {
+    return {"next", g::Direction::out, {}, nullptr};
+}
+
+inline g::Step previous() {
+    return {"next", g::Direction::in, "Node", nullptr};
+}
+
+inline std::set<std::string> labels(const Chain &chain, const g::Identities &found) {
+    std::set<std::string> result;
+    for (const auto &id : found) {
+        result.insert(chain.names.at(id));
+    }
+    return result;
+}
+
+using Labels = std::set<std::string>;
+} // namespace graph_cases
+
+template <ConformanceWorld World> class GraphConformance : public ::testing::Test {
+  protected:
+    World world;
+};
+
+TYPED_TEST_SUITE_P(GraphConformance);
+
+TYPED_TEST_P(GraphConformance, FollowRepeatsBetweenBounds) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const auto a = ids({chain.ids.at("a")});
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *follow(a, {next()}))), (Labels{"b"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *follow(a, {next()}, 1, 2))), (Labels{"b", "c"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *follow(a, {next()}, 2, 3))), (Labels{"c", "d"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *follow(a, {next()}, 1, std::nullopt, true))),
+              (Labels{"a", "b", "c", "d"}));
+}
+
+TYPED_TEST_P(GraphConformance, InwardStepsAndFanoutInIdentityOrder) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const auto d = ids({chain.ids.at("d")});
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *follow(d, {previous()}, 1, std::nullopt))),
+              (Labels{"a", "b", "c"}));
+    std::set<Uuid> upstream{chain.ids.at("a"), chain.ids.at("b"), chain.ids.at("c")};
+    upstream.erase(std::prev(upstream.end()));
+    EXPECT_EQ(g::evaluate_set(h, *follow(d, {previous()}, 1, std::nullopt, false, 2)), upstream);
+}
+
+TYPED_TEST_P(GraphConformance, SetAlgebraAndParameters) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const auto every = scan("Node");
+    const auto start = param("start");
+    const auto after = follow(start, {next()}, 1, std::nullopt);
+    const g::Parameters parameters{{"start", {chain.ids.at("b")}}};
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *combine(g::NodeKind::set_except, {every, after}),
+                                            parameters)),
+              (Labels{"a", "b"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *combine(g::NodeKind::set_intersect, {every, after}),
+                                            parameters)),
+              (Labels{"c", "d"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *combine(g::NodeKind::set_union, {start, after}),
+                                            parameters)),
+              (Labels{"b", "c", "d"}));
+    EXPECT_THROW((void)g::evaluate_set(h, *start), KeyError);
+}
+
+TYPED_TEST_P(GraphConformance, Predicates) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const auto every = scan("Node");
+    const g::Step tag_on{"on", g::Direction::in, "Tag", nullptr};
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *where(every, exists({tag_on})))),
+              (Labels{"b", "c"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *where(every, exists({tag_on}, true)))),
+              (Labels{"a", "d"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *where(every, label_is("c")))), (Labels{"c"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *where(every, compare({next(), next()},
+                                                                     {next(), next()}, true)))),
+              (Labels{"a", "b", "c", "d"}));
+    EXPECT_TRUE(
+        g::evaluate_set(h, *where(every, compare({next(), next()}, {next(), next()}, false)))
+            .empty());
+}
+
+TYPED_TEST_P(GraphConformance, StepFiltersReachedRecords) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const g::Step to_c{"next", g::Direction::out, {}, label_is("c")};
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *follow(scan("Node"), {to_c}))), (Labels{"c"}));
+}
+
+TYPED_TEST_P(GraphConformance, DetailMergesToHighestAndProjects) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    g::Selection selection;
+    selection.rules = {{"all", scan("Node"), g::Detail::ref},
+                       {"b", ids({chain.ids.at("b")}), g::Detail::summary},
+                       {"c", ids({chain.ids.at("c")}), g::Detail::full}};
+    selection.summaries["Node"] = {"label"};
+    const auto result = g::evaluate(h, selection);
+    EXPECT_EQ(result.version, h.version());
+    std::map<std::string, g::Detail> levels;
+    for (const auto &[id, record] : result.records) {
+        levels[chain.names.at(id)] = record.detail;
+        EXPECT_EQ(record.concept_id, chain.node);
+    }
+    EXPECT_EQ(levels, (std::map<std::string, g::Detail>{{"a", g::Detail::ref},
+                                                        {"b", g::Detail::summary},
+                                                        {"c", g::Detail::full},
+                                                        {"d", g::Detail::ref}}));
+    EXPECT_TRUE(result.records.at(chain.ids.at("a")).values.empty());
+    const auto &b = result.records.at(chain.ids.at("b")).values;
+    ASSERT_EQ(b.size(), 1U);
+    EXPECT_EQ(b.front().first, "label");
+    EXPECT_EQ(b.front().second, Value::string("b"));
+    const auto &c = result.records.at(chain.ids.at("c")).values;
+    ASSERT_EQ(c.size(), 2U);
+    EXPECT_EQ(c[0].first, "label");
+    EXPECT_EQ(c[1].first, "next");
+    EXPECT_EQ(c[1].second, Value::reference(chain.ids.at("d")));
+}
+
+TYPED_TEST_P(GraphConformance, ReadSetCoversWhatTheEvaluationRead) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    g::Selection selection;
+    selection.rules = {
+        {"after_a", follow(ids({chain.ids.at("a")}), {next()}, 1, std::nullopt),
+         g::Detail::summary},
+        {"tagged", follow(scan("Tag"), {{"on", g::Direction::out, {}, nullptr}}), g::Detail::full}};
+    selection.summaries["Node"] = {"label"};
+    const auto result = g::evaluate(h, selection);
+    const auto &found = result.dependencies;
+    EXPECT_TRUE(found.reads.contains({chain.ids.at("a"), "next"}));
+    EXPECT_TRUE(found.reads.contains({chain.ids.at("d"), "next"}));
+    EXPECT_TRUE(found.reads.contains({chain.ids.at("d"), "label"}));
+    EXPECT_TRUE(found.scans.contains(chain.tag));
+    EXPECT_TRUE(found.whole.contains(chain.node));
+    EXPECT_TRUE(found.inward.empty());
+    const auto inward = g::evaluate(
+        h,
+        g::Selection{{{"up", follow(ids({chain.ids.at("b")}), {previous()}), g::Detail::ref}}, {}});
+    EXPECT_EQ(inward.dependencies.inward,
+              (std::set<std::pair<Uuid, std::string>>{{chain.node, "next"}}));
+    EXPECT_TRUE(inward.dependencies.whole.empty());
+}
+
+TYPED_TEST_P(GraphConformance, EachVersionStaysQueryable) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const auto before = h.version();
+    const auto query = follow(ids({chain.ids.at("a")}), {next()}, 1, std::nullopt);
+    h.start_transaction();
+    h.set(chain.ids.at("b"), "next", Key::none(), Value::reference(chain.ids.at("d")));
+    (void)h.commit();
+    EXPECT_EQ(labels(chain, g::evaluate_set(h, *query)), (Labels{"b", "d"}));
+    EXPECT_EQ(labels(chain, g::evaluate_set(h.at(before), *query)), (Labels{"b", "c", "d"}));
+    EXPECT_EQ(g::evaluate(h.at(before), g::Selection{{{"q", query, g::Detail::ref}}, {}}).version,
+              before);
+}
+
+REGISTER_TYPED_TEST_SUITE_P(GraphConformance, FollowRepeatsBetweenBounds,
+                            InwardStepsAndFanoutInIdentityOrder, SetAlgebraAndParameters,
+                            Predicates, StepFiltersReachedRecords, DetailMergesToHighestAndProjects,
+                            ReadSetCoversWhatTheEvaluationRead, EachVersionStaysQueryable);
+GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(GraphConformance);
+} // namespace gyldan::core::conformance
