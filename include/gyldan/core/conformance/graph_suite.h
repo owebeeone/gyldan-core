@@ -296,6 +296,10 @@ TYPED_TEST_P(GraphConformance, ReadSetCoversWhatTheEvaluationRead) {
     EXPECT_TRUE(found.reads.contains({chain.ids.at("d"), "label"}));
     EXPECT_TRUE(found.scans.contains(chain.tag));
     EXPECT_TRUE(found.whole.contains(chain.node));
+    // A delivered record carries its latest change, so it is read as a whole;
+    // a `ref` delivery is not.
+    EXPECT_TRUE(found.whole.contains(chain.ids.at("b")));
+    EXPECT_TRUE(found.whole.contains(chain.ids.at("c")));
     EXPECT_TRUE(found.inward.empty());
     const auto inward = g::evaluate(
         h,
@@ -303,6 +307,61 @@ TYPED_TEST_P(GraphConformance, ReadSetCoversWhatTheEvaluationRead) {
     EXPECT_EQ(inward.dependencies.inward,
               (std::set<std::pair<Uuid, std::string>>{{chain.node, "next"}}));
     EXPECT_TRUE(inward.dependencies.whole.empty());
+}
+
+TYPED_TEST_P(GraphConformance, RecordsCarryTheirLatestChangeAndRules) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const auto populated = h.version().layers().front();
+    const auto layer = populated.handle;
+    const auto &a = chain.ids.at("a");
+    const auto &b = chain.ids.at("b");
+    const auto &c = chain.ids.at("c");
+    const auto &d = chain.ids.at("d");
+    h.start_transaction();
+    h.set(c, "label", Key::none(), Value::string("C"));
+    const auto retitled = h.commit();
+    g::Selection selection;
+    selection.rules = {{"all", scan("Node"), g::Detail::ref},
+                       {"bcd", ids({b, c, d}), g::Detail::summary},
+                       {"after_c", follow(ids({c}), {next()}), g::Detail::summary}};
+    selection.summaries["Node"] = {"label"};
+    using Rules = std::vector<std::string>;
+    using Changes = std::vector<LayerChange>;
+    auto tracked = g::evaluate_tracked(h, selection);
+    const auto &records = tracked.result.records;
+    EXPECT_TRUE(records.at(a).changes.empty());
+    EXPECT_EQ(records.at(a).rules, (Rules{"all"}));
+    EXPECT_EQ(records.at(b).rules, (Rules{"all", "bcd"}));
+    EXPECT_EQ(records.at(b).changes, (Changes{populated}));
+    EXPECT_EQ(records.at(c).changes, (Changes{{layer, retitled}}));
+    EXPECT_EQ(records.at(d).rules, (Rules{"all", "bcd", "after_c"}));
+
+    // A write to a field the summary leaves out still moves the latest change.
+    h.start_transaction();
+    h.set(b, "next", Key::none(), Value::reference(d));
+    const auto relinked = h.commit();
+    auto moved = g::advance(h, selection, {}, tracked);
+    EXPECT_TRUE(moved.affected);
+    ASSERT_EQ(moved.delta.updated.size(), 1U);
+    EXPECT_EQ(moved.delta.updated.at(b).values, records.at(b).values);
+    EXPECT_EQ(moved.delta.updated.at(b).changes, (Changes{{layer, relinked}}));
+    EXPECT_EQ(moved.tracked.result.records, g::evaluate(h, selection).records);
+    tracked = moved.tracked;
+
+    // d leaves one rule and keeps its detail through another: it is updated,
+    // and its projection is reused with the new rule list.
+    h.start_transaction();
+    h.remove(c, "next");
+    (void)h.commit();
+    moved = g::advance(h, selection, {}, tracked);
+    EXPECT_TRUE(moved.delta.removed.empty());
+    ASSERT_TRUE(moved.delta.updated.contains(d));
+    EXPECT_EQ(moved.delta.updated.at(d).rules, (Rules{"all", "bcd"}));
+    EXPECT_EQ(moved.delta.updated.at(d).changes, records.at(d).changes);
+    EXPECT_EQ(moved.tracked.result.records, g::evaluate(h, selection).records);
 }
 
 TYPED_TEST_P(GraphConformance, EachVersionStaysQueryable) {
@@ -423,7 +482,8 @@ TYPED_TEST_P(GraphConformance, AdvanceToAnOlderViewEvaluatesAgain) {
 REGISTER_TYPED_TEST_SUITE_P(GraphConformance, FollowRepeatsBetweenBounds,
                             InwardStepsAndFanoutInIdentityOrder, SetAlgebraAndParameters,
                             Predicates, StepFiltersReachedRecords, DetailMergesToHighestAndProjects,
-                            ReadSetCoversWhatTheEvaluationRead, EachVersionStaysQueryable,
+                            ReadSetCoversWhatTheEvaluationRead,
+                            RecordsCarryTheirLatestChangeAndRules, EachVersionStaysQueryable,
                             AdvanceReusesUntouchedNodesAndProjections,
                             AdvanceSeesARecordCreatedWithNoValues,
                             AdvanceToAnOlderViewEvaluatesAgain);

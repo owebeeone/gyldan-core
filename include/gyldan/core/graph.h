@@ -121,6 +121,11 @@ struct Record {
     Detail detail = Detail::ref;
     // Projected fields in delivery order; absent values are left out.
     std::vector<std::pair<std::string, Value>> values;
+    // The record's last change in each layer of the view that changed it, in
+    // the view's layer order: a client's edit precondition. Empty at `ref`.
+    std::vector<LayerChange> changes;
+    // The names of the rules that reached the record, in selection order.
+    std::vector<std::string> rules;
     friend bool operator==(const Record &, const Record &) = default;
 };
 
@@ -406,6 +411,38 @@ template <class Traits> class Evaluation {
         } catch (const ValueError &) {
         }
         return values_.emplace(std::move(key), std::move(found)).first->second;
+    }
+
+    // The last change to `identity` in each layer of the view, in the view's
+    // layer order. Any write to the record moves it, so the record is read as
+    // a whole. A `ref` delivery carries the identity only.
+    std::vector<LayerChange> changes(const Uuid &identity, Detail detail) {
+        std::vector<LayerChange> found;
+        if (detail == Detail::ref) {
+            return found;
+        }
+        frames_.back().whole.insert(identity);
+        const auto view = handle_.version();
+        const auto &layers = view.layers();
+        std::map<Uuid, ChangeNumber> last;
+        auto cursor = handle_.instance_history(identity);
+        // The cursor starts at the newest entry; stop once every layer is seen.
+        for (auto entry = cursor.current(); entry;) {
+            auto [at, inserted] = last.emplace(entry->source.handle, entry->source.change);
+            if (!inserted && entry->source.change > at->second) {
+                at->second = entry->source.change;
+            }
+            if (last.size() == layers.size() || !cursor.previous()) {
+                break;
+            }
+            entry = cursor.current();
+        }
+        for (const auto &layer : layers) {
+            if (const auto at = last.find(layer.handle); at != last.end()) {
+                found.push_back({layer.handle, at->second});
+            }
+        }
+        return found;
     }
 
     std::vector<std::pair<std::string, Value>> fields(const Uuid &identity, Detail detail,
@@ -738,20 +775,28 @@ template <class Traits>
 Advance run(const BasicHandle<Traits> &handle, const Selection &selection,
             const Parameters &parameters, const Tracked *prior, ChangeTest<Traits> *test) {
     Evaluation<Traits> evaluation(handle, &selection, parameters, prior, test);
-    std::map<Uuid, Detail> levels;
+
+    struct Reached {
+        Detail detail = Detail::ref;
+        std::vector<std::string> rules;
+    };
+
+    std::map<Uuid, Reached> reached;
     for (const auto &rule : selection.rules) {
         for (const auto &identity : evaluation.set(*rule.set)) {
-            auto [entry, inserted] = levels.emplace(identity, rule.detail);
-            if (!inserted && rule.detail > entry->second) {
-                entry->second = rule.detail;
+            auto [entry, inserted] = reached.emplace(identity, Reached{rule.detail, {}});
+            if (!inserted && rule.detail > entry->second.detail) {
+                entry->second.detail = rule.detail;
             }
+            entry->second.rules.push_back(rule.name);
         }
     }
     Advance moved{{handle.version(), handle.version(), {}, {}, {}},
                   {{handle.version(), {}, {}}, {}, {}}};
     auto &tracked = moved.tracked;
     tracked.result.dependencies = evaluation.take_frame();
-    for (const auto &[identity, level] : levels) {
+    for (auto &[identity, entry] : reached) {
+        const auto level = entry.detail;
         const Record *previous = nullptr;
         const Dependencies *read = nullptr;
         if (prior && test) {
@@ -764,14 +809,17 @@ Advance run(const BasicHandle<Traits> &handle, const Selection &selection,
             }
         }
         if (previous && !test->affects(*read)) {
-            tracked.result.records.emplace(identity, *previous);
+            auto record = *previous;
+            record.rules = std::move(entry.rules);
+            tracked.result.records.emplace(identity, std::move(record));
             tracked.projections.emplace(identity, *read);
             tracked.result.dependencies.merge(*read);
             ++moved.projections_reused;
             continue;
         }
         Record record{evaluation.concept_of(identity), level,
-                      evaluation.fields(identity, level, selection)};
+                      evaluation.fields(identity, level, selection),
+                      evaluation.changes(identity, level), std::move(entry.rules)};
         auto found = evaluation.take_frame();
         tracked.result.dependencies.merge(found);
         tracked.projections.emplace(identity, std::move(found));

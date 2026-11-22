@@ -49,6 +49,7 @@ template class gtest_suite_GraphConformance_::Predicates<CompileWorld>;
 template class gtest_suite_GraphConformance_::StepFiltersReachedRecords<CompileWorld>;
 template class gtest_suite_GraphConformance_::DetailMergesToHighestAndProjects<CompileWorld>;
 template class gtest_suite_GraphConformance_::ReadSetCoversWhatTheEvaluationRead<CompileWorld>;
+template class gtest_suite_GraphConformance_::RecordsCarryTheirLatestChangeAndRules<CompileWorld>;
 template class gtest_suite_GraphConformance_::EachVersionStaysQueryable<CompileWorld>;
 template class gtest_suite_GraphConformance_::AdvanceReusesUntouchedNodesAndProjections<
     CompileWorld>;
