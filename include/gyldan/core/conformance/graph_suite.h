@@ -523,6 +523,58 @@ TYPED_TEST_P(GraphConformance, IdentityQueriesMatchTheCursors) {
     EXPECT_ANY_THROW((void)h.find_ids(chain.node, undeclared));
 }
 
+// A provider may remember derived concepts between listings. A listing must
+// still follow each schema change: concepts created or removed by a pending
+// transaction, a rollback, and a commit. A captured read keeps listing the
+// view it captured while its source moves on.
+TYPED_TEST_P(GraphConformance, ListingsFollowSchemaChanges) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    const auto label_b = Conditions::leaf("label", Conditions::equals(Value::string("b")));
+    const auto derive = [&](Uuid parent, std::string_view name) {
+        const auto concept_id = h.create_instance(builtins::concept_id, std::string(name));
+        h.set(concept_id, "extends", Key::text(parent.text()), Value::reference(parent));
+        return concept_id;
+    };
+    const auto labelled_b = [&](Uuid concept_id) {
+        const auto instance = h.create_instance(concept_id, "");
+        h.set(instance, "label", Key::none(), Value::string("b"));
+        return instance;
+    };
+    const auto before = h.instance_ids(chain.node);
+    const auto found_before = h.find_ids(chain.node, label_b);
+    ASSERT_EQ(before.size(), 4U);
+    const auto captured = ::gyldan::core::detail::ReadCapture::from(h);
+
+    h.start_transaction();
+    const auto special = derive(chain.node, "SpecialNode");
+    const auto special_b = labelled_b(special);
+    EXPECT_EQ(h.instance_ids(chain.node).size(), 5U);
+    EXPECT_EQ(captured.instance_ids(chain.node), before);
+    EXPECT_EQ(h.instance_ids(chain.node).size(), 5U);
+    const auto deeper = derive(special, "DeeperNode");
+    const auto deeper_b = labelled_b(deeper);
+    auto with_both = found_before;
+    with_both.push_back(special_b);
+    with_both.push_back(deeper_b);
+    EXPECT_EQ(h.find_ids(chain.node, label_b), with_both);
+    EXPECT_EQ(h.instance_ids(special), (std::vector<Uuid>{special_b, deeper_b}));
+    h.rollback();
+    EXPECT_EQ(h.instance_ids(chain.node), before);
+    EXPECT_EQ(h.find_ids(chain.node, label_b), found_before);
+
+    h.start_transaction();
+    const auto kept = labelled_b(derive(chain.node, "KeptNode"));
+    (void)h.commit();
+    auto with_kept = found_before;
+    with_kept.push_back(kept);
+    EXPECT_EQ(h.find_ids(chain.node, label_b), with_kept);
+    EXPECT_EQ(captured.find_ids(chain.node, label_b), found_before);
+    EXPECT_EQ(h.instance_ids(chain.node).size(), 5U);
+}
+
 REGISTER_TYPED_TEST_SUITE_P(GraphConformance, FollowRepeatsBetweenBounds,
                             InwardStepsAndFanoutInIdentityOrder, SetAlgebraAndParameters,
                             Predicates, StepFiltersReachedRecords, DetailMergesToHighestAndProjects,
@@ -530,6 +582,7 @@ REGISTER_TYPED_TEST_SUITE_P(GraphConformance, FollowRepeatsBetweenBounds,
                             RecordsCarryTheirLatestChangeAndRules, EachVersionStaysQueryable,
                             AdvanceReusesUntouchedNodesAndProjections,
                             AdvanceSeesARecordCreatedWithNoValues,
-                            AdvanceToAnOlderViewEvaluatesAgain, IdentityQueriesMatchTheCursors);
+                            AdvanceToAnOlderViewEvaluatesAgain, IdentityQueriesMatchTheCursors,
+                            ListingsFollowSchemaChanges);
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(GraphConformance);
 } // namespace gyldan::core::conformance
