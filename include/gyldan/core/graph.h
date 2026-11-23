@@ -533,8 +533,8 @@ template <class Traits> class Evaluation {
         case NodeKind::scan: {
             const auto concept_id = concept_named(node.concept_name);
             frames_.back().scans.insert(concept_id);
-            return node.condition ? collect(handle_.find(concept_id, *node.condition))
-                                  : collect(handle_.instances_of(concept_id));
+            return node.condition ? collect(handle_.find_ids(concept_id, *node.condition))
+                                  : collect(handle_.instance_ids(concept_id));
         }
         case NodeKind::follow: {
             return follow(node, set(required(node.source)));
@@ -585,12 +585,8 @@ template <class Traits> class Evaluation {
         return *part;
     }
 
-    template <class Cursor> static Identities collect(Cursor cursor) {
-        Identities found;
-        while (const auto row = cursor.next()) {
-            found.insert(row->instance_uuid());
-        }
-        return found;
+    static Identities collect(const std::vector<Uuid> &identities) {
+        return Identities(identities.begin(), identities.end());
     }
 
     const std::vector<Uuid> &parameter(const std::string &name) const {
@@ -650,7 +646,7 @@ template <class Traits> class Evaluation {
             const auto concept_id = concept_named(hop.concept_name);
             frames_.back().inward.emplace(concept_id, hop.property);
             reached = collect(
-                handle_.find(concept_id, Conditions::leaf(hop.property,
+                handle_.find_ids(concept_id, Conditions::leaf(hop.property,
                                                           Conditions::one_of(std::move(targets)))));
         }
         if (hop.where) {
@@ -711,7 +707,7 @@ template <class Traits> class Evaluation {
         auto known = matches_.find(key);
         if (known == matches_.end()) {
             known = matches_
-                        .emplace(key, collect(handle_.find(
+                        .emplace(key, collect(handle_.find_ids(
                                           concept_id, Conditions::all_of({*predicate.condition}))))
                         .first;
         }

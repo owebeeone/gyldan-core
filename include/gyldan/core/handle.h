@@ -94,6 +94,16 @@ template <class Traits = ModelTraits> class HandleProvider {
                            const value_type &value) = 0;
     virtual InstanceCursor instances_of(const Uuid &concept_id) const = 0;
     virtual InstanceCursor find(const Uuid &concept_id, const condition_type &condition) const = 0;
+    // The identities instances_of and find return, in the same order, without
+    // the cursor's schema metadata. A provider may answer them more cheaply;
+    // the defaults read the cursors.
+    virtual std::vector<Uuid> instance_ids(const Uuid &concept_id) const {
+        return identities(instances_of(concept_id));
+    }
+    virtual std::vector<Uuid> find_ids(const Uuid &concept_id,
+                                       const condition_type &condition) const {
+        return identities(find(concept_id, condition));
+    }
     virtual std::optional<LayerChange> previous_transaction(ChangeNumber before) const = 0;
     virtual std::optional<LayerChange> next_transaction(ChangeNumber after) const = 0;
     virtual HistoryCursor instance_history(const Uuid &instance) const = 0;
@@ -112,6 +122,14 @@ template <class Traits = ModelTraits> class HandleProvider {
   private:
     friend struct detail::ReadCapture;
     virtual handle_type capture_for_read(SnapshotState state) const = 0;
+
+    static std::vector<Uuid> identities(InstanceCursor cursor) {
+        std::vector<Uuid> found;
+        while (const auto row = cursor.next()) {
+            found.push_back(row->instance_uuid());
+        }
+        return found;
+    }
 };
 
 template <class Traits> class BasicHandle {
@@ -296,6 +314,14 @@ template <class Traits> class BasicHandle {
 
     InstanceCursor find(const Uuid &concept_id, const condition_type &condition) const {
         return provider().find(concept_id, condition);
+    }
+
+    std::vector<Uuid> instance_ids(const Uuid &concept_id) const {
+        return provider().instance_ids(concept_id);
+    }
+
+    std::vector<Uuid> find_ids(const Uuid &concept_id, const condition_type &condition) const {
+        return provider().find_ids(concept_id, condition);
     }
 
     std::optional<LayerChange> previous_transaction(ChangeNumber before) const {

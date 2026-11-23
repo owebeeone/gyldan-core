@@ -479,6 +479,50 @@ TYPED_TEST_P(GraphConformance, AdvanceToAnOlderViewEvaluatesAgain) {
     EXPECT_EQ(moved.tracked.result.records, g::evaluate(h.at(before), selection).records);
 }
 
+// The evaluator reads instance_ids and find_ids, not the cursors. They must
+// return what the cursors return, in order, including instances of derived
+// concepts and a transaction's pending creations, and refuse what find refuses.
+TYPED_TEST_P(GraphConformance, IdentityQueriesMatchTheCursors) {
+    using namespace graph_cases;
+    auto storage = this->world.create();
+    auto h = storage->get_handle("main");
+    const auto chain = populate_chain(h);
+    h.start_transaction();
+    const auto special = h.create_instance(builtins::concept_id, "SpecialNode");
+    h.set(special, "extends", Key::text(chain.node.text()), Value::reference(chain.node));
+    const auto e = h.create_instance(special, "");
+    h.set(e, "label", Key::none(), Value::string("b"));
+    (void)h.commit();
+
+    const auto cursor_ids = [](InstanceCursor cursor) {
+        std::vector<Uuid> found;
+        while (const auto row = cursor.next()) {
+            found.push_back(row->instance_uuid());
+        }
+        return found;
+    };
+    const auto label_b = Conditions::leaf("label", Conditions::equals(Value::string("b")));
+    const auto check = [&] {
+        EXPECT_EQ(h.instance_ids(chain.node), cursor_ids(h.instances_of(chain.node)));
+        EXPECT_EQ(h.instance_ids(chain.tag), cursor_ids(h.instances_of(chain.tag)));
+        EXPECT_EQ(h.find_ids(chain.node, label_b), cursor_ids(h.find(chain.node, label_b)));
+    };
+    check();
+    EXPECT_EQ(h.find_ids(chain.node, label_b), (std::vector<Uuid>{chain.ids.at("b"), e}));
+    EXPECT_EQ(h.instance_ids(chain.node).size(), 5U);
+
+    h.start_transaction();
+    const auto pending = h.create_instance(chain.node, "");
+    h.set(pending, "label", Key::none(), Value::string("b"));
+    check();
+    EXPECT_EQ(h.find_ids(chain.node, label_b).size(), 3U);
+    h.rollback();
+
+    const auto undeclared = Conditions::leaf("missing", Conditions::equals(Value::string("x")));
+    EXPECT_ANY_THROW((void)h.find(chain.node, undeclared));
+    EXPECT_ANY_THROW((void)h.find_ids(chain.node, undeclared));
+}
+
 REGISTER_TYPED_TEST_SUITE_P(GraphConformance, FollowRepeatsBetweenBounds,
                             InwardStepsAndFanoutInIdentityOrder, SetAlgebraAndParameters,
                             Predicates, StepFiltersReachedRecords, DetailMergesToHighestAndProjects,
@@ -486,6 +530,6 @@ REGISTER_TYPED_TEST_SUITE_P(GraphConformance, FollowRepeatsBetweenBounds,
                             RecordsCarryTheirLatestChangeAndRules, EachVersionStaysQueryable,
                             AdvanceReusesUntouchedNodesAndProjections,
                             AdvanceSeesARecordCreatedWithNoValues,
-                            AdvanceToAnOlderViewEvaluatesAgain);
+                            AdvanceToAnOlderViewEvaluatesAgain, IdentityQueriesMatchTheCursors);
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(GraphConformance);
 } // namespace gyldan::core::conformance
