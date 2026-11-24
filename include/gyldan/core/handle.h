@@ -6,6 +6,7 @@
 #include "gyldan/core/condition.h"
 #include "gyldan/core/cursor.h"
 #include "gyldan/core/history.h"
+#include "gyldan/core/migration.h"
 
 namespace gyldan::core {
 struct ModelTraits : FoundationTraits {
@@ -64,6 +65,10 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual std::vector<handle_type> children() const = 0;
     virtual void close() = 0;
     virtual InTransaction in_transaction() const = 0;
+    virtual void set_migration_runner(std::shared_ptr<MigrationRunner> runner) = 0;
+    virtual PreparedMigration prepare_schema_change(const MigrationProposal &proposal) const = 0;
+    virtual MigrationAssessment check_migrations(const PreparedMigration &prepared,
+                                                  const MigrationReportSink &sink) const = 0;
     virtual void start_transaction() = 0;
     virtual ChangeNumber commit() = 0;
     virtual void rollback() = 0;
@@ -223,6 +228,19 @@ template <class Traits> class BasicHandle {
 
     InTransaction in_transaction() const {
         return provider().in_transaction();
+    }
+
+    void set_migration_runner(std::shared_ptr<MigrationRunner> runner) {
+        provider().set_migration_runner(std::move(runner));
+    }
+
+    PreparedMigration prepare_schema_change(const MigrationProposal &proposal) const {
+        return provider().prepare_schema_change(proposal);
+    }
+
+    MigrationAssessment check_migrations(const PreparedMigration &prepared,
+                                         const MigrationReportSink &sink = {}) const {
+        return provider().check_migrations(prepared, sink);
     }
 
     void start_transaction() {
