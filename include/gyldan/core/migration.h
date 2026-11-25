@@ -287,8 +287,12 @@ class MigrationCallbackScope {
     bool prior_;
 };
 
+inline bool in_migration_callback() noexcept {
+    return detail::in_migration_callback;
+}
+
 inline void require_outside_migration_callback() {
-    if (detail::in_migration_callback) {
+    if (in_migration_callback()) {
         throw StateError(StateFault::migration_transaction_control);
     }
 }
