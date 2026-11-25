@@ -121,6 +121,38 @@ class MigrationRecordTarget : public MigrationRecordReader {
     virtual void remove(std::string_view property, const Key &key) = 0;
 };
 
+// Context belongs to this rejected target operation, not to other failures
+// carrying the same ValueFault after the converter catches the exception.
+class MigrationAssignmentError final : public ValueError {
+  public:
+    MigrationAssignmentError(const ValueError &failure, PropertyRef slot,
+                             std::optional<Uuid> definition, std::string report_reason)
+        : ValueError(failure.reason()), slot_(std::move(slot)), definition_(definition),
+          report_reason_(std::move(report_reason)), detail_(failure.what()) {}
+
+    const PropertyRef &slot() const noexcept {
+        return slot_;
+    }
+
+    std::optional<Uuid> definition() const noexcept {
+        return definition_;
+    }
+
+    const std::string &report_reason() const noexcept {
+        return report_reason_;
+    }
+
+    const char *what() const noexcept override {
+        return detail_.c_str();
+    }
+
+  private:
+    PropertyRef slot_;
+    std::optional<Uuid> definition_;
+    std::string report_reason_;
+    std::string detail_;
+};
+
 class MigrationRunner {
   public:
     virtual ~MigrationRunner() = default;
