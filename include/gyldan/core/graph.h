@@ -171,6 +171,7 @@ struct Tracked {
     Result result;
     std::vector<std::optional<NodeMemo>> nodes;
     std::map<Uuid, Dependencies> projections;
+    std::optional<ViewIdentity> capture;
 };
 
 struct Delta {
@@ -204,6 +205,7 @@ struct Changes {
     std::set<std::pair<Uuid, std::string>> slots;
     std::set<Uuid> created;
     bool complete = true;
+    bool migration_schema_changed = false;
 };
 
 template <class Traits>
@@ -229,6 +231,8 @@ Changes changes_between(const BasicHandle<Traits> &handle, const Version &from, 
             try {
                 for (const auto &slot : handle.changed_properties(change)) {
                     changes.slots.emplace(slot.instance, slot.property);
+                    changes.migration_schema_changed =
+                        changes.migration_schema_changed || slot.property == "migration_head";
                 }
                 for (const auto &instance : handle.created_instances(change)) {
                     changes.created.insert(instance);
@@ -262,7 +266,7 @@ template <class Traits> class ChangeTest {
     }
 
     bool affects(const Dependencies &found) {
-        if (!changes_.complete) {
+        if (!changes_.complete || changes_.migration_schema_changed) {
             return true;
         }
         for (const auto &slot : changes_.slots) {
@@ -408,7 +412,19 @@ template <class Traits> class Evaluation {
         try {
             found = handle_.try_get(identity, property, Key::none());
         } catch (const KeyError &) {
-        } catch (const ValueError &) {
+        } catch (const ValueError &error) {
+            switch (error.reason()) {
+            case ValueFault::invalid_migration_result:
+            case ValueFault::migration_conflict:
+            case ValueFault::migration_cycle:
+            case ValueFault::migration_dependency_missing:
+            case ValueFault::migration_failed: {
+                throw;
+            }
+            default: {
+                break;
+            }
+            }
         }
         return values_.emplace(std::move(key), std::move(found)).first->second;
     }
@@ -788,7 +804,7 @@ Advance run(const BasicHandle<Traits> &handle, const Selection &selection,
         }
     }
     Advance moved{{handle.version(), handle.version(), {}, {}, {}},
-                  {{handle.version(), {}, {}}, {}, {}}};
+                  {{handle.version(), {}, {}}, {}, {}, handle.view_identity()}};
     auto &tracked = moved.tracked;
     tracked.result.dependencies = evaluation.take_frame();
     for (auto &[identity, entry] : reached) {
@@ -889,11 +905,16 @@ Advance advance(const BasicHandle<Traits> &handle, const Selection &selection,
     const auto view = core::detail::ReadCapture::from(handle);
     const auto &from = previous.result.version;
     const auto to = view.version();
-    const auto changes = changes_between(view, from, to);
+    auto changes = changes_between(view, from, to);
+    const auto capture = view.view_identity();
+    if (previous.capture && previous.capture->pending_revision != capture.pending_revision) {
+        changes.complete = false;
+    }
     detail::ChangeTest<Traits> test(view, changes);
     if (changes.complete && !test.affects(previous.result.dependencies)) {
         Advance moved{{from, to, {}, {}, {}}, previous};
         moved.tracked.result.version = to;
+        moved.tracked.capture = capture;
         moved.nodes_reused = static_cast<std::size_t>(
             std::count_if(previous.nodes.begin(), previous.nodes.end(),
                           [](const auto &memo) { return memo.has_value(); }));

@@ -142,9 +142,9 @@ class QueryMetadata {
 class QueryResult {
   public:
     QueryResult(Uuid instance, Uuid concept_id, SchemaAvailability schema,
-                std::shared_ptr<const QueryMetadata> metadata)
+                std::shared_ptr<const QueryMetadata> metadata, bool migration_aware = false)
         : instance_(instance), concept_(concept_id), schema_(schema),
-          metadata_(std::move(metadata)) {
+          metadata_(std::move(metadata)), migration_aware_(migration_aware) {
         if (!metadata_) {
             throw StateError(StateFault::no_provider);
         }
@@ -171,6 +171,11 @@ class QueryResult {
         return schema_;
     }
 
+    bool migration_aware() const {
+        metadata_->check();
+        return migration_aware_;
+    }
+
     const QueryMetadata &metadata() const {
         metadata_->check();
         return *metadata_;
@@ -181,6 +186,7 @@ class QueryResult {
     Uuid concept_;
     SchemaAvailability schema_;
     std::shared_ptr<const QueryMetadata> metadata_;
+    bool migration_aware_;
 };
 
 class CursorProvider {

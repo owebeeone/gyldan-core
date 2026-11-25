@@ -65,7 +65,10 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual std::vector<handle_type> children() const = 0;
     virtual void close() = 0;
     virtual InTransaction in_transaction() const = 0;
+    virtual std::optional<TransactionInfo> transaction_info() const = 0;
     virtual void set_migration_runner(std::shared_ptr<MigrationRunner> runner) = 0;
+    virtual void install_migrations() = 0;
+    virtual bool ensure_migrated(const Uuid &instance) = 0;
     virtual PreparedMigration prepare_schema_change(const MigrationProposal &proposal) const = 0;
     virtual MigrationAssessment check_migrations(const PreparedMigration &prepared,
                                                   const MigrationReportSink &sink) const = 0;
@@ -127,6 +130,7 @@ template <class Traits = ModelTraits> class HandleProvider {
   private:
     friend struct detail::ReadCapture;
     virtual handle_type capture_for_read(SnapshotState state) const = 0;
+    virtual void materialize_for_read(const Uuid &instance) const = 0;
 
     static std::vector<Uuid> identities(InstanceCursor cursor) {
         std::vector<Uuid> found;
@@ -228,6 +232,18 @@ template <class Traits> class BasicHandle {
 
     InTransaction in_transaction() const {
         return provider().in_transaction();
+    }
+
+    std::optional<TransactionInfo> transaction_info() const {
+        return provider().transaction_info();
+    }
+
+    void install_migrations() {
+        provider().install_migrations();
+    }
+
+    bool ensure_migrated(const Uuid &instance) {
+        return provider().ensure_migrated(instance);
     }
 
     void set_migration_runner(std::shared_ptr<MigrationRunner> runner) {
@@ -432,6 +448,11 @@ struct ReadCapture {
     static BasicHandle<Traits> from(const BasicHandle<Traits> &handle,
                                    SnapshotState state = SnapshotState::visible) {
         return handle.provider().capture_for_read(state);
+    }
+
+    template <class Traits>
+    static void materialize(const BasicHandle<Traits> &handle, const Uuid &instance) {
+        handle.provider().materialize_for_read(instance);
     }
 };
 } // namespace detail

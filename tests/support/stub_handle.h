@@ -83,6 +83,18 @@ class StubHandle : public gyldan::core::HandleProvider<> {
         throw std::logic_error("unused test seam");
     }
 
+    std::optional<gyldan::core::TransactionInfo> transaction_info() const override {
+        throw std::logic_error("unused test seam");
+    }
+
+    void install_migrations() override {
+        throw std::logic_error("unused test seam");
+    }
+
+    bool ensure_migrated(const Uuid &) override {
+        throw std::logic_error("unused test seam");
+    }
+
     void set_migration_runner(std::shared_ptr<gyldan::core::MigrationRunner>) override {
         throw std::logic_error("unused test seam");
     }
@@ -232,6 +244,10 @@ class StubHandle : public gyldan::core::HandleProvider<> {
 
   private:
     handle_type capture_for_read(gyldan::core::SnapshotState) const override {
+        throw std::logic_error("unused test seam");
+    }
+
+    void materialize_for_read(const Uuid &) const override {
         throw std::logic_error("unused test seam");
     }
 };
