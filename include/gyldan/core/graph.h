@@ -412,19 +412,6 @@ template <class Traits> class Evaluation {
         try {
             found = handle_.try_get(identity, property, Key::none());
         } catch (const KeyError &) {
-        } catch (const ValueError &error) {
-            switch (error.reason()) {
-            case ValueFault::invalid_migration_result:
-            case ValueFault::migration_conflict:
-            case ValueFault::migration_cycle:
-            case ValueFault::migration_dependency_missing:
-            case ValueFault::migration_failed: {
-                throw;
-            }
-            default: {
-                break;
-            }
-            }
         }
         return values_.emplace(std::move(key), std::move(found)).first->second;
     }

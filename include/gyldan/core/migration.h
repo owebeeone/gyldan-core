@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -17,6 +18,7 @@ namespace gyldan::core {
 using MigrationDigest = base::Sha256::Digest;
 enum class TransactionOrigin { explicit_user, migration_read };
 enum class MigrationMode { live, assessment, historical };
+enum class MigrationFailurePhase { load, copy, execute, validate, attach };
 enum class ValidatorRetention { retain_existing, require_repair };
 enum class MigrationOutcome {
     passes_unchanged,
@@ -121,14 +123,44 @@ class MigrationRecordTarget : public MigrationRecordReader {
     virtual void remove(std::string_view property, const Key &key) = 0;
 };
 
+struct MigrationFailureDetail {
+    Uuid migration;
+    Uuid handle;
+    std::optional<Uuid> record;
+    MigrationFailurePhase phase;
+    std::string property;
+    std::optional<Key> key;
+    std::string reason;
+};
+
+class MigrationFailure final : public ValueError {
+  public:
+    MigrationFailure(ValueFault fault, MigrationFailureDetail detail, std::exception_ptr cause = {})
+        : ValueError(fault), detail_(std::move(detail)), cause_(std::move(cause)) {}
+
+    const MigrationFailureDetail &detail() const noexcept {
+        return detail_;
+    }
+
+    const std::exception_ptr &cause() const noexcept {
+        return cause_;
+    }
+
+  private:
+    MigrationFailureDetail detail_;
+    std::exception_ptr cause_;
+};
+
 // Context belongs to this rejected target operation, not to other failures
 // carrying the same ValueFault after the converter catches the exception.
 class MigrationAssignmentError final : public ValueError {
   public:
     MigrationAssignmentError(const ValueError &failure, PropertyRef slot,
-                             std::optional<Uuid> definition, std::string report_reason)
+                             std::optional<Uuid> definition, std::string report_reason,
+                             std::exception_ptr cause = {})
         : ValueError(failure.reason()), slot_(std::move(slot)), definition_(definition),
-          report_reason_(std::move(report_reason)), detail_(failure.what()) {}
+          report_reason_(std::move(report_reason)), detail_(failure.what()),
+          cause_(std::move(cause)) {}
 
     const PropertyRef &slot() const noexcept {
         return slot_;
@@ -142,6 +174,10 @@ class MigrationAssignmentError final : public ValueError {
         return report_reason_;
     }
 
+    const std::exception_ptr &cause() const noexcept {
+        return cause_;
+    }
+
     const char *what() const noexcept override {
         return detail_.c_str();
     }
@@ -151,6 +187,7 @@ class MigrationAssignmentError final : public ValueError {
     std::optional<Uuid> definition_;
     std::string report_reason_;
     std::string detail_;
+    std::exception_ptr cause_;
 };
 
 class MigrationRunner {
