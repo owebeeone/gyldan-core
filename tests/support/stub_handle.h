@@ -95,6 +95,10 @@ class StubHandle : public gyldan::core::HandleProvider<> {
         throw std::logic_error("unused test seam");
     }
 
+    std::size_t run_migrations(const Uuid &) override {
+        throw std::logic_error("unused test seam");
+    }
+
     void set_migration_runner(std::shared_ptr<gyldan::core::MigrationRunner>) override {
         throw std::logic_error("unused test seam");
     }

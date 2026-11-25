@@ -1,5 +1,6 @@
 // Model-only provider seam; copies of a handle share provider state.
 #pragma once
+#include <cstddef>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -69,6 +70,7 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual void set_migration_runner(std::shared_ptr<MigrationRunner> runner) = 0;
     virtual void install_migrations() = 0;
     virtual bool ensure_migrated(const Uuid &instance) = 0;
+    virtual std::size_t run_migrations(const Uuid &concept_id) = 0;
     virtual PreparedMigration prepare_schema_change(const MigrationProposal &proposal) const = 0;
     virtual MigrationAssessment check_migrations(const PreparedMigration &prepared,
                                                   const MigrationReportSink &sink) const = 0;
@@ -252,6 +254,10 @@ template <class Traits> class BasicHandle {
 
     bool ensure_migrated(const Uuid &instance) {
         return provider().ensure_migrated(instance);
+    }
+
+    std::size_t run_migrations(const Uuid &concept_id) {
+        return provider().run_migrations(concept_id);
     }
 
     void set_migration_runner(std::shared_ptr<MigrationRunner> runner) {
