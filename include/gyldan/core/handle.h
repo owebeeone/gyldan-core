@@ -72,6 +72,11 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual PreparedMigration prepare_schema_change(const MigrationProposal &proposal) const = 0;
     virtual MigrationAssessment check_migrations(const PreparedMigration &prepared,
                                                   const MigrationReportSink &sink) const = 0;
+    virtual void stage_schema_change(Uuid, const PreparedMigration &,
+                                     const MigrationAssessment &) {
+        require_outside_migration_callback();
+        throw StateError(StateFault::migration_token_stale);
+    }
     virtual void start_transaction() = 0;
     virtual ChangeNumber commit() = 0;
     virtual void rollback() = 0;
@@ -130,6 +135,9 @@ template <class Traits = ModelTraits> class HandleProvider {
   private:
     friend struct detail::ReadCapture;
     virtual handle_type capture_for_read(SnapshotState state) const = 0;
+    virtual handle_type capture_schema_for_read(const Uuid &) const {
+        return capture_for_read(SnapshotState::committed);
+    }
     virtual void materialize_for_read(const Uuid &instance) const = 0;
 
     static std::vector<Uuid> identities(InstanceCursor cursor) {
@@ -257,6 +265,11 @@ template <class Traits> class BasicHandle {
     MigrationAssessment check_migrations(const PreparedMigration &prepared,
                                          const MigrationReportSink &sink = {}) const {
         return provider().check_migrations(prepared, sink);
+    }
+
+    void stage_schema_change(Uuid expected_attempt, const PreparedMigration &prepared,
+                             const MigrationAssessment &assessment) {
+        provider().stage_schema_change(expected_attempt, prepared, assessment);
     }
 
     void start_transaction() {
@@ -448,6 +461,12 @@ struct ReadCapture {
     static BasicHandle<Traits> from(const BasicHandle<Traits> &handle,
                                    SnapshotState state = SnapshotState::visible) {
         return handle.provider().capture_for_read(state);
+    }
+
+    template <class Traits>
+    static BasicHandle<Traits> schema(const BasicHandle<Traits> &handle,
+                                     const typename BasicHandle<Traits>::Uuid &concept_id) {
+        return handle.provider().capture_schema_for_read(concept_id);
     }
 
     template <class Traits>
