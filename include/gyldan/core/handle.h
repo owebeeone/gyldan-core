@@ -9,6 +9,7 @@
 #include "gyldan/core/cursor.h"
 #include "gyldan/core/history.h"
 #include "gyldan/core/migration.h"
+#include "gyldan/core/query_order.h"
 
 namespace gyldan::core {
 struct ModelTraits : FoundationTraits {
@@ -109,7 +110,8 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual void set_store(std::string_view property, const key_type &key,
                            const value_type &value) = 0;
     virtual InstanceCursor instances_of(const Uuid &concept_id) const = 0;
-    virtual InstanceCursor find(const Uuid &concept_id, const condition_type &condition) const = 0;
+    virtual InstanceCursor find(const Uuid &concept_id, const condition_type &condition,
+                                QueryOrder order = {}) const = 0;
     // The identities instances_of and find return, in the same order, without
     // the cursor's schema metadata. A provider may answer them more cheaply;
     // the defaults read the cursors.
@@ -366,8 +368,9 @@ template <class Traits> class BasicHandle {
         return provider().instances_of(concept_id);
     }
 
-    InstanceCursor find(const Uuid &concept_id, const condition_type &condition) const {
-        return provider().find(concept_id, condition);
+    InstanceCursor find(const Uuid &concept_id, const condition_type &condition,
+                        QueryOrder order = {}) const {
+        return provider().find(concept_id, condition, std::move(order));
     }
 
     std::vector<Uuid> instance_ids(const Uuid &concept_id) const {

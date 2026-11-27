@@ -67,7 +67,7 @@ class StubHandle : public gyldan::core::HandleProvider<> {
     }
     handle_type ancestor(const Uuid &) const override { throw std::logic_error("unused test seam"); }
 
-    handle_type create_handle(HandleMode) override {
+    handle_type create_handle(HandleMode, gyldan::base::TreeLayout) override {
         throw std::logic_error("unused test seam");
     }
 
@@ -198,7 +198,7 @@ class StubHandle : public gyldan::core::HandleProvider<> {
         throw std::logic_error("unused test seam");
     }
 
-    InstanceCursor find(const Uuid &, const condition_type &) const override {
+    InstanceCursor find(const Uuid &, const condition_type &, gyldan::core::QueryOrder) const override {
         throw std::logic_error("unused test seam");
     }
 
