@@ -147,7 +147,7 @@ inline std::string describe(ValueFault reason) {
         return "invalid segment size";
     }
     case ValueFault::invalid_tree_layout: {
-        return "tree node sizes must each be 8 or 64";
+        return "tree node sizes must be at least two and fit the storage layout";
     }
     case ValueFault::value_too_large: {
         return "value exceeds storage limit";
