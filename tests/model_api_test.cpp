@@ -1,6 +1,8 @@
 #include <gyldan/core/core.h>
+#include <gyldan/core/graph.h>
 #include <gyldan/testing/reason.h>
 #include <gtest/gtest.h>
+#include <taut/ext.hpp>
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -79,6 +81,76 @@ TEST(Records, GeneratedCppMatchesIndependentPythonCorpus) {
         ++count;
     }
     EXPECT_EQ(count, 28U);
+}
+
+TEST(Records, ExtensionRewriteRoundTripsBigIntValues) {
+    const auto positive = taut::BigIntValue::from_argument(false, std::array<std::uint8_t, 9>{1});
+    const auto negative = taut::BigIntValue::from_argument(true, std::array<std::uint8_t, 1>{255});
+    const auto as_view = [](const std::vector<unsigned char> &bytes) {
+        return std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+    };
+    taut::Buf host;
+    host.map(1);
+    host.uint(1);
+    host.array(1);
+    host.bigint(positive);
+    const auto original = host.encoded_bytes();
+
+    taut::Buf extension;
+    extension.bigint(negative);
+    const auto extension_bytes = extension.encoded_bytes();
+    const auto value = taut::try_decode(as_view(extension_bytes));
+    ASSERT_TRUE(value);
+
+    constexpr auto tag = taut::EXT_BAND_START;
+    const auto updated = taut::ext_set(as_view(original), tag, value.value);
+    ASSERT_TRUE(updated);
+    const auto stored = taut::ext_get(as_view(updated.value), tag);
+    ASSERT_TRUE(stored);
+    ASSERT_TRUE(stored.value);
+    const auto decoded = stored.value->try_bigint();
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded.value, negative);
+
+    const auto cleared = taut::ext_clear(as_view(updated.value), tag);
+    ASSERT_TRUE(cleared);
+    EXPECT_EQ(cleared.value, original);
+}
+
+TEST(Graph, ChangesBetweenStopsAtMaximumChangeNumber) {
+    class FinalChangeProvider final : public core_fixture::StubHandle {
+      public:
+        explicit FinalChangeProvider(LayerChange last) : last_(last) {}
+
+        std::vector<PropertyRef> changed_properties(const LayerChange &change) const override {
+            if (change != last_) {
+                throw std::logic_error("unexpected change lookup");
+            }
+            return {{change.handle, "title", c::Key::none()}};
+        }
+
+        std::vector<Uuid> created_instances(const LayerChange &change) const override {
+            return {change.handle};
+        }
+
+      private:
+        LayerChange last_;
+    };
+    constexpr auto max = std::numeric_limits<std::uint64_t>::max();
+    const c::LayerChange last{id(), c::ChangeNumberCodec::from_external(max)};
+    const c::Version before({{id(), c::ChangeNumberCodec::from_external(max - 1)}});
+    const c::Version after({last});
+    const c::Handle handle(std::make_shared<FinalChangeProvider>(last));
+
+    const auto changes = c::graph::changes_between(handle, before, after);
+    EXPECT_TRUE(changes.complete);
+    EXPECT_EQ(changes.slots, (std::set<std::pair<c::Uuid, std::string>>{{id(), "title"}}));
+    EXPECT_EQ(changes.created, std::set<c::Uuid>{id()});
+
+    const auto unchanged = c::graph::changes_between(handle, after, after);
+    EXPECT_TRUE(unchanged.complete);
+    EXPECT_TRUE(unchanged.slots.empty());
+    EXPECT_TRUE(unchanged.created.empty());
 }
 
 TEST(Records, OwningFactoriesPreserveEveryValueAndKeyAndSurviveMoves) {

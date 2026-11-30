@@ -1,8 +1,8 @@
-# Pinned Taut C++ portability patches
+# Pinned Taut C++ patches
 
 Core vendors output from `taut-proto==0.12.0`. Run
 `python tools/regenerate_records.py --check` to reproduce and compare the output,
-both patches and `schema/generated.sha256.json`. Regeneration normalizes bundled
+the patches and `schema/generated.sha256.json`. Regeneration normalizes bundled
 runtime source resources to LF before patching and hashing. No change to the
 external compiler installation or its checkout is required.
 
@@ -12,6 +12,12 @@ external compiler installation or its checkout is required.
 recursive type is complete. This permits Clang 18 with libstdc++ 15 to instantiate
 the map of `pair<long long, Cbor>`. It changes no wire representation or runtime
 operation.
+
+## BigInt values in extension rewrites
+
+`taut-ext-bigint.patch` adds the missing BigInt case to the vector encoder used
+by `ext_set` and `ext_clear`. It writes the sign tag and CBOR byte string in the
+same form as the generated buffer encoder so that rewrites preserve BigInt values.
 
 ## Constant callback storage under GCC UBSan
 

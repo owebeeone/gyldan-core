@@ -92,6 +92,11 @@ inline void encode_value(std::vector<unsigned char>& out, const Cbor& c) {
             if (c.i >= 0) ext_head(out, 0, static_cast<unsigned long long>(c.i));
             else ext_head(out, 1, static_cast<unsigned long long>(-1 - c.i));
             break;
+        case Cbor::K::BigInt:
+            out.push_back(c.i != 0 ? 0xc3 : 0xc2);
+            ext_head(out, 2, c.s.size());
+            ext_append_bytes(out, c.s);
+            break;
         case Cbor::K::Bytes:
             ext_head(out, 2, c.s.size());
             ext_append_bytes(out, c.s);

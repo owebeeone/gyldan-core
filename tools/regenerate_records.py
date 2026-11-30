@@ -78,6 +78,26 @@ if __name__ == '__main__':
                 else:
                     patch_path.write_text(patch,encoding='utf-8',newline='\n')
                 data=text.encode('utf-8')
+            if source.name == 'ext.hpp':
+                # Preserve CBOR bignums in the vector encoder used by ext_set/ext_clear.
+                original = data.decode('utf-8')
+                before = '        case Cbor::K::Bytes:\n'
+                assert original.count(before) == 1, 'extension bigint patch context changed'
+                text = original.replace(before,
+                    '        case Cbor::K::BigInt:\n'
+                    '            out.push_back(c.i != 0 ? 0xc3 : 0xc2);\n'
+                    '            ext_head(out, 2, c.s.size());\n'
+                    '            ext_append_bytes(out, c.s);\n'
+                    '            break;\n' + before)
+                import difflib
+                patch = ''.join(difflib.unified_diff(original.splitlines(True),
+                    text.splitlines(True), fromfile='a/taut/ext.hpp', tofile='b/taut/ext.hpp'))
+                patch_path = ROOT/'third-party/taut-ext-bigint.patch'
+                if args.check:
+                    assert patch_path.read_text(encoding='utf-8') == patch, 'vendor patch differs'
+                else:
+                    patch_path.write_text(patch, encoding='utf-8', newline='\n')
+                data = text.encode('utf-8')
             if source.name=='descriptors.hpp':
                 # GCC 14 UBSan cannot constant-evaluate null comparisons with
                 # later-defined callbacks. Copy each pointer to freeze its backing

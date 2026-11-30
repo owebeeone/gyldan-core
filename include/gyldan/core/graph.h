@@ -220,12 +220,16 @@ Changes changes_between(const BasicHandle<Traits> &handle, const Version &from, 
         present.insert(layer.handle);
         const auto last = NumericCodec::to_external(layer.change);
         const auto known = start.find(layer.handle);
-        if (known != start.end() && known->second > last) {
-            changes.complete = false;
-            return changes;
+        if (known != start.end()) {
+            if (known->second > last) {
+                changes.complete = false;
+                return changes;
+            }
+            if (known->second == last) {
+                continue;
+            }
         }
-        for (std::uint64_t number = known == start.end() ? 0 : known->second + 1; number <= last;
-             ++number) {
+        for (std::uint64_t number = known == start.end() ? 0 : known->second + 1;; ++number) {
             const LayerChange change{layer.handle,
                                      NumericCodec::from_external<ChangeNumber>(number)};
             try {
@@ -241,6 +245,9 @@ Changes changes_between(const BasicHandle<Traits> &handle, const Version &from, 
                 if (error.reason() != KeyFault::unknown_change) {
                     throw;
                 }
+            }
+            if (number == last) {
+                break;
             }
         }
     }
