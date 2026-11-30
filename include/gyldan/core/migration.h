@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,6 +14,7 @@
 #include "gyldan/base/sha256.h"
 #include "gyldan/core/cursor.h"
 #include "gyldan/core/errors.h"
+#include "gyldan/core/map_order.h"
 
 namespace gyldan::core {
 using MigrationDigest = base::Sha256::Digest;
@@ -73,6 +75,10 @@ struct MigrationReadEvidence {
     Uuid step;
     std::string side;
     MigrationDigest digest;
+    // Admission keeps each ordered read point until assessment can be sealed.
+    // These fields are private evidence and are excluded from canonical JSON.
+    std::vector<Key> private_ordered_keys = {};
+    bool detached_ordered_binding = false;
 };
 
 struct MigrationSlotPatch {
@@ -80,6 +86,15 @@ struct MigrationSlotPatch {
     PropertyRef slot;
     std::optional<Value> value;
     Uuid output_owner;
+    struct PlacementIntent {
+        Uuid step;
+        std::string directive;
+        std::uint64_t ordinal;
+        std::uint64_t sequence;
+        std::optional<PlacementRecipe> recipe = std::nullopt;
+        std::uint64_t member = 0;
+    };
+    std::optional<PlacementIntent> placement = std::nullopt;
 };
 
 struct MigrationRecordPatch {
@@ -89,6 +104,7 @@ struct MigrationRecordPatch {
     std::vector<MigrationSlotPatch> slots;
     std::vector<MigrationReadEvidence> reads;
     std::vector<MigrationReadEvidence> retained;
+    std::set<std::pair<Uuid, std::string>> map_outputs = {};
 };
 
 struct MigrationInvocation {
@@ -114,6 +130,9 @@ class MigrationRecordReader {
     virtual std::vector<PropertyDefinition> properties() const = 0;
     virtual std::optional<Value> try_get(std::string_view property, const Key &key) const = 0;
     virtual std::vector<Key> keys(std::string_view property) const = 0;
+    virtual std::vector<Key> ordered_map_keys(std::string_view) const {
+        throw StateError(StateFault::no_provider);
+    }
     virtual std::shared_ptr<const MigrationRecordReader> reference(Uuid target) const = 0;
 };
 
@@ -121,6 +140,9 @@ class MigrationRecordTarget : public MigrationRecordReader {
   public:
     virtual void set(std::string_view property, const Key &key, const Value &value) = 0;
     virtual void remove(std::string_view property, const Key &key) = 0;
+    virtual void set_map_replacement_member(std::string_view, const Key &, const Value &) {
+        throw StateError(StateFault::no_provider);
+    }
 };
 
 struct MigrationFailureDetail {

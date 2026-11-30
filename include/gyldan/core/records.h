@@ -28,6 +28,14 @@ struct RecordFields {
     static ChangeNumber change(const taut::BigIntValue &wire) {
         return ChangeNumberCodec::from_external(record_detail::counter(wire));
     }
+
+    static std::optional<KeyedPlacement> keyed_placement(const taut::Set &wire) {
+        return record_detail::keyed_placement(wire);
+    }
+
+    static MapActivation activation(const taut::MapActivation &wire) {
+        return record_detail::activation(wire);
+    }
 };
 enum class ReplayEffect { effective, dropped };
 
@@ -61,6 +69,34 @@ class Arena {
         std::vector<taut::Layer> result;
         for (const auto &layer : value.layers()) {
             result.push_back({id(layer.handle), counter(layer.change)});
+        }
+        return result;
+    }
+
+    taut::PlacementToken token(PlacementToken value) {
+        return {count(value.rank), id(value.origin)};
+    }
+
+    std::optional<std::string_view> recipe(const std::optional<PlacementRecipe> &value) {
+        if (!value) {
+            return std::nullopt;
+        }
+        return text(std::string_view(reinterpret_cast<const char *>(value->data()), value->size()));
+    }
+
+    taut::MapActivation activation(const MapActivation &value) {
+        taut::MapActivation result{{id(value.owner.handle), counter(value.owner.change)},
+                                   id(value.scope), version(value.before), id(value.instance),
+                                   id(value.binding.concept_id), id(value.binding.definition),
+                                   text(value.property), {}, {}};
+        for (const auto &source : value.binding.sources) {
+            result.binding_sources.push_back(
+                {id(source.slot.instance), text(source.slot.property), key(source.slot.key),
+                 {id(source.supplied_by.handle), counter(source.supplied_by.change)}});
+        }
+        for (const auto &entry : value.entries) {
+            result.entries.push_back({key(entry.key), token(entry.incarnation),
+                                      token(entry.placement.token), recipe(entry.placement.recipe)});
         }
         return result;
     }
@@ -203,13 +239,21 @@ struct Records {
         return Record::from_wire(r);
     }
 
-    static Record set(const PropertyRef &property, const Value &value) {
+    static Record set(const PropertyRef &property, const Value &value,
+                      const std::optional<KeyedPlacement> &placement = std::nullopt) {
         require_property_name(property.property);
         record_detail::Arena a;
         taut::Record r{};
         r.kind = RecordKind::Set;
         r.set = taut::Set{a.id(property.instance), a.text(property.property), a.key(property.key),
-                          a.value(value)};
+                          a.value(value), {}, {}, {}};
+        if (placement) {
+            r.set->incarnation = a.token(placement->incarnation);
+            if (placement->authored) {
+                r.set->placement = a.token(placement->authored->token);
+                r.set->repeat_recipe = a.recipe(placement->authored->recipe);
+            }
+        }
         return Record::from_wire(r);
     }
 
@@ -244,9 +288,20 @@ struct Records {
 };
 
 struct Commits {
+    static CommitBody with_activations(const CommitBody &current,
+                                       const std::vector<MapActivation> &activations) {
+        record_detail::Arena a;
+        auto body = current.wire();
+        for (const auto &activation : activations) {
+            body.map_activations.push_back(a.activation(activation));
+        }
+        return CommitBody::from_wire(body);
+    }
+
     static CommitBody make(std::optional<ChangeNumber> change, ChangeNumber after,
                            const std::vector<ReplayDecision> &decisions,
-                           const std::vector<Uuid> &creations) {
+                           const std::vector<Uuid> &creations,
+                           const std::vector<MapActivation> &activations = {}) {
         record_detail::Arena a;
         taut::CommitBody body{};
         if (change) {
@@ -259,6 +314,9 @@ struct Commits {
         }
         for (const auto &creation : creations) {
             body.creations.push_back(a.id(creation));
+        }
+        for (const auto &activation : activations) {
+            body.map_activations.push_back(a.activation(activation));
         }
         return CommitBody::from_wire(body);
     }

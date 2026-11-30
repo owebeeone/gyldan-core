@@ -58,6 +58,15 @@ TEST(MigrationEncoding, MatchesTheCrossProviderEvidenceGoldens) {
                                    origin + "],[[\"text\",\"b\"]," + origin + "]]]"));
     EXPECT_EQ(encoding::hex(keys_digest),
               "894999a70b90dbf7d07df17b66a8dbcc4cb16be143648e8588a4a21862830f66");
+    const auto map_definition = encoding::definition(definition);
+    const auto ordered = "[" + map_definition + ",[[[\"text\",\"b\"]," + origin +
+        ",[\"durable\"," + encoding::quoted(root.text()) + ",\"8\"]],[[\"text\",\"a\"],[\"step\"," +
+        encoding::quoted(step.text()) + "],[\"provisional\"," + encoding::quoted(std::string(64, '0')) +
+        ",\"1\"]]]]";
+    EXPECT_EQ(encoding::hex(encoding::digest(encoding::read("ordered_keys", ordered))),
+              "c56114b3bc51be73a2dea270802dfea80f5fd907702d7d68efe152c7a314e32e");
+    EXPECT_EQ(encoding::hex(encoding::digest(encoding::read("ordered_keys", "[" + map_definition + ",[]]"))),
+              "a8ee6f0dc5d59de15898e5d98ab5f9104c615ba7ea7952302cea9d7c85944cbe");
 
     const c::MigrationReadEvidence root_read{root,      root_version,   record, std::nullopt,
                                              "missing", c::Key::none(), "slot", step,

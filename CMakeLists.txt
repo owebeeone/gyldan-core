@@ -52,7 +52,7 @@ if(GYLDAN_CORE_INSTALL)
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
         PATTERN ".taut-*.json" EXCLUDE PATTERN "*.cpp" EXCLUDE)
-    install(FILES schema/records.taut.py fixtures/records.v1.tsv DESTINATION ${CMAKE_INSTALL_DATADIR}/gyldan-core)
+    install(FILES schema/records.taut.py fixtures/records.v2.tsv DESTINATION ${CMAKE_INSTALL_DATADIR}/gyldan-core)
     install(FILES third-party/TAUT_LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/gyldan-core/licenses)
     install(FILES fixtures/builtins.v1.json DESTINATION ${CMAKE_INSTALL_DATADIR}/gyldan-core)
     install(EXPORT gyldan-core-targets NAMESPACE gyldan:: DESTINATION ${package_dir})

@@ -23,14 +23,18 @@ struct Child;
 struct Close;
 struct Begin;
 struct Create;
+struct PlacementToken;
 struct Set;
 struct Remove;
 struct SetStore;
 struct Merge;
 struct Record;
 struct Decision;
+struct BindingSource;
+struct ActivationEntry;
+struct MapActivation;
 struct CommitBody;
-namespace taut_meta_3305dd7006358a92 {
+namespace taut_meta_0231e4f7246c8daa {
 const EnumDescriptor& enum_ValueKind() noexcept;
 const EnumDescriptor& enum_KeyKind() noexcept;
 const EnumDescriptor& enum_RecordKind() noexcept;
@@ -58,7 +62,7 @@ inline constexpr DecodeResult<ValueKind> try_ValueKind_from_wire(long long v) {
   }
 }
 
-template<> struct EnumTraits<ValueKind> { static const EnumDescriptor& descriptor() noexcept {return taut_meta_3305dd7006358a92::enum_ValueKind();} };
+template<> struct EnumTraits<ValueKind> { static const EnumDescriptor& descriptor() noexcept {return taut_meta_0231e4f7246c8daa::enum_ValueKind();} };
 enum class KeyKind : long long {
   None = 0,
   Boolean = 1,
@@ -78,7 +82,7 @@ inline constexpr DecodeResult<KeyKind> try_KeyKind_from_wire(long long v) {
   }
 }
 
-template<> struct EnumTraits<KeyKind> { static const EnumDescriptor& descriptor() noexcept {return taut_meta_3305dd7006358a92::enum_KeyKind();} };
+template<> struct EnumTraits<KeyKind> { static const EnumDescriptor& descriptor() noexcept {return taut_meta_0231e4f7246c8daa::enum_KeyKind();} };
 enum class RecordKind : long long {
   Root = 0,
   Child = 1,
@@ -106,7 +110,7 @@ inline constexpr DecodeResult<RecordKind> try_RecordKind_from_wire(long long v) 
   }
 }
 
-template<> struct EnumTraits<RecordKind> { static const EnumDescriptor& descriptor() noexcept {return taut_meta_3305dd7006358a92::enum_RecordKind();} };
+template<> struct EnumTraits<RecordKind> { static const EnumDescriptor& descriptor() noexcept {return taut_meta_0231e4f7246c8daa::enum_RecordKind();} };
 struct Layer {
   std::string_view handle;
   ::taut::BigIntValue change;
@@ -616,15 +620,55 @@ struct Create {
   static const ::taut::SchemaBinding& taut_binding() noexcept;
 };
 
+struct PlacementToken {
+  ::taut::BigIntValue rank;
+  std::string_view origin;
+  static constexpr std::size_t max_depth = 32;
+  static constexpr std::optional<std::size_t> max_encoded_len = std::nullopt;
+  constexpr void to_cbor(::taut::Buf& __b) const {
+    __b.map(2);
+    __b.uint(1);
+    __b.bigint(rank);
+    __b.uint(2);
+    __b.bytes(origin);
+  }
+  static constexpr ::taut::DecodeResult<::taut::PlacementToken> try_from_cbor(const ::taut::Cbor& __c) {
+    ::taut::PlacementToken __v{};
+    auto __map = __c.try_map();  // a message is a map, even one with no fields
+    if (!__map) { return ::taut::DecodeResult<::taut::PlacementToken>::fail(__map.error); }
+    auto __field_1 = __c.try_get(1);
+    if (!__field_1) { return ::taut::DecodeResult<::taut::PlacementToken>::fail(__field_1.error); }
+    auto __decoded_1 = (*__field_1.value).try_bigint();
+    if (!__decoded_1) { return ::taut::DecodeResult<::taut::PlacementToken>::fail(__decoded_1.error); }
+    __v.rank = __decoded_1.value;
+    auto __field_2 = __c.try_get(2);
+    if (!__field_2) { return ::taut::DecodeResult<::taut::PlacementToken>::fail(__field_2.error); }
+    auto __decoded_2 = (*__field_2.value).try_bytes();
+    if (!__decoded_2) { return ::taut::DecodeResult<::taut::PlacementToken>::fail(__decoded_2.error); }
+    __v.origin = __decoded_2.value;
+    return ::taut::DecodeResult<::taut::PlacementToken>::success(__v);
+  }
+  static constexpr ::taut::DecodeResult<::taut::PlacementToken> try_decode(std::string_view __data) {
+    auto __tree = ::taut::try_decode(__data, ::taut::PlacementToken::max_depth, ::taut::PlacementToken::max_encoded_len);
+    if (!__tree) { return ::taut::DecodeResult<::taut::PlacementToken>::fail(__tree.error); }
+    return ::taut::PlacementToken::try_from_cbor(__tree.value);
+  }
+  static const ::taut::MessageDescriptor& descriptor() noexcept;
+  static const ::taut::SchemaBinding& taut_binding() noexcept;
+};
+
 struct Set {
   std::string_view instance;
   std::string_view property;
   ::taut::ModelKey key;
   ::taut::ModelValue value;
+  std::optional<::taut::PlacementToken> incarnation;
+  std::optional<::taut::PlacementToken> placement;
+  std::optional<std::string_view> repeat_recipe;
   static constexpr std::size_t max_depth = 32;
   static constexpr std::optional<std::size_t> max_encoded_len = std::nullopt;
   constexpr void to_cbor(::taut::Buf& __b) const {
-    __b.map(4);
+    __b.map(7);
     __b.uint(1);
     __b.bytes(instance);
     __b.uint(2);
@@ -633,6 +677,12 @@ struct Set {
     key.to_cbor(__b);
     __b.uint(4);
     value.to_cbor(__b);
+    __b.uint(5);
+    if (incarnation.has_value()) { (*incarnation).to_cbor(__b); } else { __b.null_(); }
+    __b.uint(6);
+    if (placement.has_value()) { (*placement).to_cbor(__b); } else { __b.null_(); }
+    __b.uint(7);
+    if (repeat_recipe.has_value()) { __b.bytes((*repeat_recipe)); } else { __b.null_(); }
   }
   static constexpr ::taut::DecodeResult<::taut::Set> try_from_cbor(const ::taut::Cbor& __c) {
     ::taut::Set __v{};
@@ -658,6 +708,39 @@ struct Set {
     auto __decoded_4_msg = ::taut::ModelValue::try_from_cbor(*__field_4.value);
     if (!__decoded_4_msg) { return ::taut::DecodeResult<::taut::Set>::fail(__decoded_4_msg.error); }
     __v.value = __decoded_4_msg.value;
+    auto __field_5 = __c.try_get_opt(5);
+    if (!__field_5) { return ::taut::DecodeResult<::taut::Set>::fail(__field_5.error); }
+    if (__field_5.value == nullptr || __field_5.value->is_null()) {
+      __v.incarnation = std::nullopt;
+    } else {
+      ::taut::PlacementToken __value_5{};
+      auto __decoded_5_msg = ::taut::PlacementToken::try_from_cbor(*__field_5.value);
+      if (!__decoded_5_msg) { return ::taut::DecodeResult<::taut::Set>::fail(__decoded_5_msg.error); }
+      __value_5 = __decoded_5_msg.value;
+      __v.incarnation = __value_5;
+    }
+    auto __field_6 = __c.try_get_opt(6);
+    if (!__field_6) { return ::taut::DecodeResult<::taut::Set>::fail(__field_6.error); }
+    if (__field_6.value == nullptr || __field_6.value->is_null()) {
+      __v.placement = std::nullopt;
+    } else {
+      ::taut::PlacementToken __value_6{};
+      auto __decoded_6_msg = ::taut::PlacementToken::try_from_cbor(*__field_6.value);
+      if (!__decoded_6_msg) { return ::taut::DecodeResult<::taut::Set>::fail(__decoded_6_msg.error); }
+      __value_6 = __decoded_6_msg.value;
+      __v.placement = __value_6;
+    }
+    auto __field_7 = __c.try_get_opt(7);
+    if (!__field_7) { return ::taut::DecodeResult<::taut::Set>::fail(__field_7.error); }
+    if (__field_7.value == nullptr || __field_7.value->is_null()) {
+      __v.repeat_recipe = std::nullopt;
+    } else {
+      std::string_view __value_7{};
+      auto __decoded_7 = (*__field_7.value).try_bytes();
+      if (!__decoded_7) { return ::taut::DecodeResult<::taut::Set>::fail(__decoded_7.error); }
+      __value_7 = __decoded_7.value;
+      __v.repeat_recipe = __value_7;
+    }
     return ::taut::DecodeResult<::taut::Set>::success(__v);
   }
   static constexpr ::taut::DecodeResult<::taut::Set> try_decode(std::string_view __data) {
@@ -1022,15 +1105,244 @@ struct Decision {
   static const ::taut::SchemaBinding& taut_binding() noexcept;
 };
 
+struct BindingSource {
+  std::string_view instance;
+  std::string_view property;
+  ::taut::ModelKey key;
+  ::taut::Layer supplied_by;
+  static constexpr std::size_t max_depth = 32;
+  static constexpr std::optional<std::size_t> max_encoded_len = std::nullopt;
+  constexpr void to_cbor(::taut::Buf& __b) const {
+    __b.map(4);
+    __b.uint(1);
+    __b.bytes(instance);
+    __b.uint(2);
+    __b.bytes(property);
+    __b.uint(3);
+    key.to_cbor(__b);
+    __b.uint(4);
+    supplied_by.to_cbor(__b);
+  }
+  static constexpr ::taut::DecodeResult<::taut::BindingSource> try_from_cbor(const ::taut::Cbor& __c) {
+    ::taut::BindingSource __v{};
+    auto __map = __c.try_map();  // a message is a map, even one with no fields
+    if (!__map) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__map.error); }
+    auto __field_1 = __c.try_get(1);
+    if (!__field_1) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__field_1.error); }
+    auto __decoded_1 = (*__field_1.value).try_bytes();
+    if (!__decoded_1) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__decoded_1.error); }
+    __v.instance = __decoded_1.value;
+    auto __field_2 = __c.try_get(2);
+    if (!__field_2) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__field_2.error); }
+    auto __decoded_2 = (*__field_2.value).try_bytes();
+    if (!__decoded_2) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__decoded_2.error); }
+    __v.property = __decoded_2.value;
+    auto __field_3 = __c.try_get(3);
+    if (!__field_3) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__field_3.error); }
+    auto __decoded_3_msg = ::taut::ModelKey::try_from_cbor(*__field_3.value);
+    if (!__decoded_3_msg) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__decoded_3_msg.error); }
+    __v.key = __decoded_3_msg.value;
+    auto __field_4 = __c.try_get(4);
+    if (!__field_4) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__field_4.error); }
+    auto __decoded_4_msg = ::taut::Layer::try_from_cbor(*__field_4.value);
+    if (!__decoded_4_msg) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__decoded_4_msg.error); }
+    __v.supplied_by = __decoded_4_msg.value;
+    return ::taut::DecodeResult<::taut::BindingSource>::success(__v);
+  }
+  static constexpr ::taut::DecodeResult<::taut::BindingSource> try_decode(std::string_view __data) {
+    auto __tree = ::taut::try_decode(__data, ::taut::BindingSource::max_depth, ::taut::BindingSource::max_encoded_len);
+    if (!__tree) { return ::taut::DecodeResult<::taut::BindingSource>::fail(__tree.error); }
+    return ::taut::BindingSource::try_from_cbor(__tree.value);
+  }
+  static const ::taut::MessageDescriptor& descriptor() noexcept;
+  static const ::taut::SchemaBinding& taut_binding() noexcept;
+};
+
+struct ActivationEntry {
+  ::taut::ModelKey key;
+  ::taut::PlacementToken incarnation;
+  ::taut::PlacementToken placement;
+  std::optional<std::string_view> repeat_recipe;
+  static constexpr std::size_t max_depth = 32;
+  static constexpr std::optional<std::size_t> max_encoded_len = std::nullopt;
+  constexpr void to_cbor(::taut::Buf& __b) const {
+    __b.map(repeat_recipe.has_value() ? 4 : 3);
+    __b.uint(1);
+    key.to_cbor(__b);
+    __b.uint(2);
+    incarnation.to_cbor(__b);
+    __b.uint(3);
+    placement.to_cbor(__b);
+    if (repeat_recipe.has_value()) { __b.uint(4); __b.bytes(*repeat_recipe); }
+  }
+  static constexpr ::taut::DecodeResult<::taut::ActivationEntry> try_from_cbor(const ::taut::Cbor& __c) {
+    ::taut::ActivationEntry __v{};
+    auto __map = __c.try_map();  // a message is a map, even one with no fields
+    if (!__map) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__map.error); }
+    auto __field_1 = __c.try_get(1);
+    if (!__field_1) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__field_1.error); }
+    auto __decoded_1_msg = ::taut::ModelKey::try_from_cbor(*__field_1.value);
+    if (!__decoded_1_msg) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__decoded_1_msg.error); }
+    __v.key = __decoded_1_msg.value;
+    auto __field_2 = __c.try_get(2);
+    if (!__field_2) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__field_2.error); }
+    auto __decoded_2_msg = ::taut::PlacementToken::try_from_cbor(*__field_2.value);
+    if (!__decoded_2_msg) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__decoded_2_msg.error); }
+    __v.incarnation = __decoded_2_msg.value;
+    auto __field_3 = __c.try_get(3);
+    if (!__field_3) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__field_3.error); }
+    auto __decoded_3_msg = ::taut::PlacementToken::try_from_cbor(*__field_3.value);
+    if (!__decoded_3_msg) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__decoded_3_msg.error); }
+    __v.placement = __decoded_3_msg.value;
+    auto __field_4 = __c.try_get_opt(4);
+    if (!__field_4) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__field_4.error); }
+    if (__field_4.value == nullptr) {
+      __v.repeat_recipe = std::nullopt;
+    } else {
+      std::string_view __value_4{};
+      auto __decoded_4 = (*__field_4.value).try_bytes();
+      if (!__decoded_4) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__decoded_4.error); }
+      __value_4 = __decoded_4.value;
+      __v.repeat_recipe = __value_4;
+    }
+    return ::taut::DecodeResult<::taut::ActivationEntry>::success(__v);
+  }
+  static constexpr ::taut::DecodeResult<::taut::ActivationEntry> try_decode(std::string_view __data) {
+    auto __tree = ::taut::try_decode(__data, ::taut::ActivationEntry::max_depth, ::taut::ActivationEntry::max_encoded_len);
+    if (!__tree) { return ::taut::DecodeResult<::taut::ActivationEntry>::fail(__tree.error); }
+    return ::taut::ActivationEntry::try_from_cbor(__tree.value);
+  }
+  static const ::taut::MessageDescriptor& descriptor() noexcept;
+  static const ::taut::SchemaBinding& taut_binding() noexcept;
+};
+
+struct MapActivation {
+  ::taut::Layer owner;
+  std::string_view scope;
+  std::vector<::taut::Layer> before;
+  std::string_view instance;
+  std::string_view concept_id;
+  std::string_view definition;
+  std::string_view property;
+  std::vector<::taut::BindingSource> binding_sources;
+  std::vector<::taut::ActivationEntry> entries;
+  static constexpr std::size_t max_depth = 32;
+  static constexpr std::optional<std::size_t> max_encoded_len = std::nullopt;
+  constexpr void to_cbor(::taut::Buf& __b) const {
+    __b.map(9);
+    __b.uint(1);
+    owner.to_cbor(__b);
+    __b.uint(2);
+    __b.bytes(scope);
+    __b.uint(3);
+    __b.array(before.size());
+    for (const auto& __x : before) { __x.to_cbor(__b); }
+    __b.uint(4);
+    __b.bytes(instance);
+    __b.uint(5);
+    __b.bytes(concept_id);
+    __b.uint(6);
+    __b.bytes(definition);
+    __b.uint(7);
+    __b.bytes(property);
+    __b.uint(8);
+    __b.array(binding_sources.size());
+    for (const auto& __x : binding_sources) { __x.to_cbor(__b); }
+    __b.uint(9);
+    __b.array(entries.size());
+    for (const auto& __x : entries) { __x.to_cbor(__b); }
+  }
+  static constexpr ::taut::DecodeResult<::taut::MapActivation> try_from_cbor(const ::taut::Cbor& __c) {
+    ::taut::MapActivation __v{};
+    auto __map = __c.try_map();  // a message is a map, even one with no fields
+    if (!__map) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__map.error); }
+    auto __field_1 = __c.try_get(1);
+    if (!__field_1) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_1.error); }
+    auto __decoded_1_msg = ::taut::Layer::try_from_cbor(*__field_1.value);
+    if (!__decoded_1_msg) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_1_msg.error); }
+    __v.owner = __decoded_1_msg.value;
+    auto __field_2 = __c.try_get(2);
+    if (!__field_2) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_2.error); }
+    auto __decoded_2 = (*__field_2.value).try_bytes();
+    if (!__decoded_2) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_2.error); }
+    __v.scope = __decoded_2.value;
+    auto __field_3 = __c.try_get(3);
+    if (!__field_3) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_3.error); }
+    auto __decoded_3_arr = (*__field_3.value).try_array();
+    if (!__decoded_3_arr) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_3_arr.error); }
+    __v.before.clear();
+    for (const auto& __x : *__decoded_3_arr.value) {
+      ::taut::Layer __decoded_3_item{};
+      auto __decoded_3_elem_msg = ::taut::Layer::try_from_cbor(__x);
+      if (!__decoded_3_elem_msg) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_3_elem_msg.error); }
+      __decoded_3_item = __decoded_3_elem_msg.value;
+      __v.before.push_back(__decoded_3_item);
+    }
+    auto __field_4 = __c.try_get(4);
+    if (!__field_4) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_4.error); }
+    auto __decoded_4 = (*__field_4.value).try_bytes();
+    if (!__decoded_4) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_4.error); }
+    __v.instance = __decoded_4.value;
+    auto __field_5 = __c.try_get(5);
+    if (!__field_5) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_5.error); }
+    auto __decoded_5 = (*__field_5.value).try_bytes();
+    if (!__decoded_5) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_5.error); }
+    __v.concept_id = __decoded_5.value;
+    auto __field_6 = __c.try_get(6);
+    if (!__field_6) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_6.error); }
+    auto __decoded_6 = (*__field_6.value).try_bytes();
+    if (!__decoded_6) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_6.error); }
+    __v.definition = __decoded_6.value;
+    auto __field_7 = __c.try_get(7);
+    if (!__field_7) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_7.error); }
+    auto __decoded_7 = (*__field_7.value).try_bytes();
+    if (!__decoded_7) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_7.error); }
+    __v.property = __decoded_7.value;
+    auto __field_8 = __c.try_get(8);
+    if (!__field_8) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_8.error); }
+    auto __decoded_8_arr = (*__field_8.value).try_array();
+    if (!__decoded_8_arr) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_8_arr.error); }
+    __v.binding_sources.clear();
+    for (const auto& __x : *__decoded_8_arr.value) {
+      ::taut::BindingSource __decoded_8_item{};
+      auto __decoded_8_elem_msg = ::taut::BindingSource::try_from_cbor(__x);
+      if (!__decoded_8_elem_msg) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_8_elem_msg.error); }
+      __decoded_8_item = __decoded_8_elem_msg.value;
+      __v.binding_sources.push_back(__decoded_8_item);
+    }
+    auto __field_9 = __c.try_get(9);
+    if (!__field_9) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__field_9.error); }
+    auto __decoded_9_arr = (*__field_9.value).try_array();
+    if (!__decoded_9_arr) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_9_arr.error); }
+    __v.entries.clear();
+    for (const auto& __x : *__decoded_9_arr.value) {
+      ::taut::ActivationEntry __decoded_9_item{};
+      auto __decoded_9_elem_msg = ::taut::ActivationEntry::try_from_cbor(__x);
+      if (!__decoded_9_elem_msg) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__decoded_9_elem_msg.error); }
+      __decoded_9_item = __decoded_9_elem_msg.value;
+      __v.entries.push_back(__decoded_9_item);
+    }
+    return ::taut::DecodeResult<::taut::MapActivation>::success(__v);
+  }
+  static constexpr ::taut::DecodeResult<::taut::MapActivation> try_decode(std::string_view __data) {
+    auto __tree = ::taut::try_decode(__data, ::taut::MapActivation::max_depth, ::taut::MapActivation::max_encoded_len);
+    if (!__tree) { return ::taut::DecodeResult<::taut::MapActivation>::fail(__tree.error); }
+    return ::taut::MapActivation::try_from_cbor(__tree.value);
+  }
+  static const ::taut::MessageDescriptor& descriptor() noexcept;
+  static const ::taut::SchemaBinding& taut_binding() noexcept;
+};
+
 struct CommitBody {
   std::optional<::taut::BigIntValue> change;
   ::taut::BigIntValue after_change;
   std::vector<::taut::Decision> decisions;
   std::vector<std::string_view> creations;
+  std::vector<::taut::MapActivation> map_activations;
   static constexpr std::size_t max_depth = 32;
   static constexpr std::optional<std::size_t> max_encoded_len = std::nullopt;
   constexpr void to_cbor(::taut::Buf& __b) const {
-    __b.map(4);
+    __b.map(5);
     __b.uint(1);
     if (change.has_value()) { __b.bigint((*change)); } else { __b.null_(); }
     __b.uint(2);
@@ -1041,6 +1353,9 @@ struct CommitBody {
     __b.uint(4);
     __b.array(creations.size());
     for (const auto& __x : creations) { __b.bytes(__x); }
+    __b.uint(5);
+    __b.array(map_activations.size());
+    for (const auto& __x : map_activations) { __x.to_cbor(__b); }
   }
   static constexpr ::taut::DecodeResult<::taut::CommitBody> try_from_cbor(const ::taut::Cbor& __c) {
     ::taut::CommitBody __v{};
@@ -1086,6 +1401,18 @@ struct CommitBody {
       __decoded_4_item = __decoded_4_elem.value;
       __v.creations.push_back(__decoded_4_item);
     }
+    auto __field_5 = __c.try_get(5);
+    if (!__field_5) { return ::taut::DecodeResult<::taut::CommitBody>::fail(__field_5.error); }
+    auto __decoded_5_arr = (*__field_5.value).try_array();
+    if (!__decoded_5_arr) { return ::taut::DecodeResult<::taut::CommitBody>::fail(__decoded_5_arr.error); }
+    __v.map_activations.clear();
+    for (const auto& __x : *__decoded_5_arr.value) {
+      ::taut::MapActivation __decoded_5_item{};
+      auto __decoded_5_elem_msg = ::taut::MapActivation::try_from_cbor(__x);
+      if (!__decoded_5_elem_msg) { return ::taut::DecodeResult<::taut::CommitBody>::fail(__decoded_5_elem_msg.error); }
+      __decoded_5_item = __decoded_5_elem_msg.value;
+      __v.map_activations.push_back(__decoded_5_item);
+    }
     return ::taut::DecodeResult<::taut::CommitBody>::success(__v);
   }
   static constexpr ::taut::DecodeResult<::taut::CommitBody> try_decode(std::string_view __data) {
@@ -1097,7 +1424,7 @@ struct CommitBody {
   static const ::taut::SchemaBinding& taut_binding() noexcept;
 };
 
-namespace taut_meta_3305dd7006358a92 {
+namespace taut_meta_0231e4f7246c8daa {
 const EnumDescriptor& enum_ValueKind() noexcept;
 const EnumDescriptor& enum_KeyKind() noexcept;
 const EnumDescriptor& enum_RecordKind() noexcept;
@@ -1119,6 +1446,8 @@ const MessageDescriptor& message_Begin() noexcept;
 const SchemaBinding& binding_Begin() noexcept;
 const MessageDescriptor& message_Create() noexcept;
 const SchemaBinding& binding_Create() noexcept;
+const MessageDescriptor& message_PlacementToken() noexcept;
+const SchemaBinding& binding_PlacementToken() noexcept;
 const MessageDescriptor& message_Set() noexcept;
 const SchemaBinding& binding_Set() noexcept;
 const MessageDescriptor& message_Remove() noexcept;
@@ -1131,27 +1460,33 @@ const MessageDescriptor& message_Record() noexcept;
 const SchemaBinding& binding_Record() noexcept;
 const MessageDescriptor& message_Decision() noexcept;
 const SchemaBinding& binding_Decision() noexcept;
+const MessageDescriptor& message_BindingSource() noexcept;
+const SchemaBinding& binding_BindingSource() noexcept;
+const MessageDescriptor& message_ActivationEntry() noexcept;
+const SchemaBinding& binding_ActivationEntry() noexcept;
+const MessageDescriptor& message_MapActivation() noexcept;
+const SchemaBinding& binding_MapActivation() noexcept;
 const MessageDescriptor& message_CommitBody() noexcept;
 const SchemaBinding& binding_CommitBody() noexcept;
 const SchemaDescriptor& schema() noexcept;
 inline constexpr EnumMemberDescriptor table_1[] = {{std::string_view("bigint", 6),3LL,{}}, {std::string_view("boolean", 7),4LL,{}}, {std::string_view("integer", 7),1LL,{}}, {std::string_view("null_value", 10),5LL,{}}, {std::string_view("real", 4),2LL,{}}, {std::string_view("reference", 9),6LL,{}}, {std::string_view("text", 4),0LL,{}}};
-inline const EnumDescriptor& enum_ValueKind() noexcept { static constexpr EnumDescriptor value{std::string_view("ValueKind", 9),std::string_view("schema_c33091ed4c22444c.ValueKind", 33),table_1,{},std::string_view("844fa8a2216119dfdd7d84c0622d9f16b86cbfa73bbc21d19db9649b4f14ae0d", 64)};return value;}
+inline const EnumDescriptor& enum_ValueKind() noexcept { static constexpr EnumDescriptor value{std::string_view("ValueKind", 9),std::string_view("schema_3209d1967d42e55e.ValueKind", 33),table_1,{},std::string_view("844fa8a2216119dfdd7d84c0622d9f16b86cbfa73bbc21d19db9649b4f14ae0d", 64)};return value;}
 inline constexpr EnumMemberDescriptor table_2[] = {{std::string_view("boolean", 7),1LL,{}}, {std::string_view("integer", 7),2LL,{}}, {std::string_view("none", 4),0LL,{}}, {std::string_view("real", 4),3LL,{}}, {std::string_view("text", 4),4LL,{}}};
-inline const EnumDescriptor& enum_KeyKind() noexcept { static constexpr EnumDescriptor value{std::string_view("KeyKind", 7),std::string_view("schema_c33091ed4c22444c.KeyKind", 31),table_2,{},std::string_view("c4264efff6ec3ffe77e78705b1b864779dda0aea3d7c3179328b9f2c1dd58f45", 64)};return value;}
+inline const EnumDescriptor& enum_KeyKind() noexcept { static constexpr EnumDescriptor value{std::string_view("KeyKind", 7),std::string_view("schema_3209d1967d42e55e.KeyKind", 31),table_2,{},std::string_view("c4264efff6ec3ffe77e78705b1b864779dda0aea3d7c3179328b9f2c1dd58f45", 64)};return value;}
 inline constexpr EnumMemberDescriptor table_3[] = {{std::string_view("begin", 5),3LL,{}}, {std::string_view("child", 5),1LL,{}}, {std::string_view("close", 5),2LL,{}}, {std::string_view("create", 6),4LL,{}}, {std::string_view("merge", 5),8LL,{}}, {std::string_view("remove", 6),6LL,{}}, {std::string_view("root", 4),0LL,{}}, {std::string_view("set", 3),5LL,{}}, {std::string_view("set_store", 9),7LL,{}}};
-inline const EnumDescriptor& enum_RecordKind() noexcept { static constexpr EnumDescriptor value{std::string_view("RecordKind", 10),std::string_view("schema_c33091ed4c22444c.RecordKind", 34),table_3,{},std::string_view("c6f3eac5c268bed2149ad478673024e6e876700f46a93f8cc168fcfc8aa1d27b", 64)};return value;}
+inline const EnumDescriptor& enum_RecordKind() noexcept { static constexpr EnumDescriptor value{std::string_view("RecordKind", 10),std::string_view("schema_3209d1967d42e55e.RecordKind", 34),table_3,{},std::string_view("c6f3eac5c268bed2149ad478673024e6e876700f46a93f8cc168fcfc8aa1d27b", 64)};return value;}
 inline constexpr TypeDescriptor type_4{TypeKind::Bytes};
 inline constexpr TypeDescriptor type_5{TypeKind::BigInt};
 inline constexpr FieldDescriptor table_6[] = {FieldDescriptor{std::string_view("handle", 6),std::string_view("handle", 6),1LL,type_4,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("change", 6),std::string_view("change", 6),2LL,type_5,std::string_view("required", 8),false,false,{}}};
 inline constexpr FactEntry table_7[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Layer() noexcept { static constexpr MessageDescriptor value{std::string_view("Layer", 5),std::string_view("schema_c33091ed4c22444c.Layer", 29),table_6,{},{},{},{},std::nullopt,{},table_7,std::string_view("953d09c1a12cf54e19100e1bad05d0b9ab55a1a7eae516e72212e201a744d9d3", 64)};return value;}
+inline const MessageDescriptor& message_Layer() noexcept { static constexpr MessageDescriptor value{std::string_view("Layer", 5),std::string_view("schema_3209d1967d42e55e.Layer", 29),table_6,{},{},{},{},std::nullopt,{},table_7,std::string_view("953d09c1a12cf54e19100e1bad05d0b9ab55a1a7eae516e72212e201a744d9d3", 64)};return value;}
 inline constexpr FieldBinding table_8[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Layer*>(p)->handle);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Layer*>(p)->change);}}};
 inline const SchemaBinding& binding_Layer() noexcept {static constexpr SchemaBinding value{::taut::Layer::descriptor,table_8,schema};return value;}
 inline constexpr TypeDescriptor type_9{TypeKind::Bool};
 inline constexpr TypeDescriptor type_10{TypeKind::Bytes};
 inline constexpr FieldDescriptor table_11[] = {FieldDescriptor{std::string_view("negative", 8),std::string_view("negative", 8),1LL,type_9,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("magnitude", 9),std::string_view("magnitude", 9),2LL,type_10,std::string_view("required", 8),false,false,{}}};
 inline constexpr FactEntry table_12[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_BigInteger() noexcept { static constexpr MessageDescriptor value{std::string_view("BigInteger", 10),std::string_view("schema_c33091ed4c22444c.BigInteger", 34),table_11,{},{},{},{},std::nullopt,{},table_12,std::string_view("746a4d20d298cd1c05556363ddbc7e779d8071607aab5abbd4c7e065691b4f1b", 64)};return value;}
+inline const MessageDescriptor& message_BigInteger() noexcept { static constexpr MessageDescriptor value{std::string_view("BigInteger", 10),std::string_view("schema_3209d1967d42e55e.BigInteger", 34),table_11,{},{},{},{},std::nullopt,{},table_12,std::string_view("746a4d20d298cd1c05556363ddbc7e779d8071607aab5abbd4c7e065691b4f1b", 64)};return value;}
 inline constexpr FieldBinding table_13[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::BigInteger*>(p)->negative);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::BigInteger*>(p)->magnitude);}}};
 inline const SchemaBinding& binding_BigInteger() noexcept {static constexpr SchemaBinding value{::taut::BigInteger::descriptor,table_13,schema};return value;}
 inline constexpr TypeDescriptor type_14{TypeKind::Enum,nullptr,nullptr,nullptr,nullptr,EnumTraits<::taut::ValueKind>::descriptor};
@@ -1167,7 +1502,7 @@ inline constexpr FactEntry table_23[] = {{std::string_view("controlling_field", 
 inline constexpr OneOfDescriptor table_24[] = {OneOfDescriptor{std::string_view("kind", 4),EnumTraits<::taut::ValueKind>::descriptor,false,false,table_22}};
 inline constexpr ConstraintDescriptor table_25[] = {{std::string_view("taut.oneof.v1", 13),table_23}};
 inline constexpr FactEntry table_26[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_ModelValue() noexcept { static constexpr MessageDescriptor value{std::string_view("ModelValue", 10),std::string_view("schema_c33091ed4c22444c.ModelValue", 34),table_21,table_24,table_25,{},{},std::nullopt,{},table_26,std::string_view("3c76ea93a757b0757ee5907158d54e1d6e32e9a2e5d71b92b128c28d533de2ae", 64)};return value;}
+inline const MessageDescriptor& message_ModelValue() noexcept { static constexpr MessageDescriptor value{std::string_view("ModelValue", 10),std::string_view("schema_3209d1967d42e55e.ModelValue", 34),table_21,table_24,table_25,{},{},std::nullopt,{},table_26,std::string_view("3c76ea93a757b0757ee5907158d54e1d6e32e9a2e5d71b92b128c28d533de2ae", 64)};return value;}
 inline constexpr FieldBinding table_27[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelValue*>(p)->kind);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelValue*>(p)->text);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelValue*>(p)->integer);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelValue*>(p)->real);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelValue*>(p)->bigint);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelValue*>(p)->boolean);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelValue*>(p)->target);}}};
 inline const SchemaBinding& binding_ModelValue() noexcept {static constexpr SchemaBinding value{::taut::ModelValue::descriptor,table_27,schema};return value;}
 inline constexpr TypeDescriptor type_28{TypeKind::Enum,nullptr,nullptr,nullptr,nullptr,EnumTraits<::taut::KeyKind>::descriptor};
@@ -1181,7 +1516,7 @@ inline constexpr FactEntry table_35[] = {{std::string_view("controlling_field", 
 inline constexpr OneOfDescriptor table_36[] = {OneOfDescriptor{std::string_view("kind", 4),EnumTraits<::taut::KeyKind>::descriptor,false,false,table_34}};
 inline constexpr ConstraintDescriptor table_37[] = {{std::string_view("taut.oneof.v1", 13),table_35}};
 inline constexpr FactEntry table_38[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_ModelKey() noexcept { static constexpr MessageDescriptor value{std::string_view("ModelKey", 8),std::string_view("schema_c33091ed4c22444c.ModelKey", 32),table_33,table_36,table_37,{},{},std::nullopt,{},table_38,std::string_view("a9f9c0bd7f94b819b74c69bedd2c90bc5035a1ced9c7357fc82e9437198fa621", 64)};return value;}
+inline const MessageDescriptor& message_ModelKey() noexcept { static constexpr MessageDescriptor value{std::string_view("ModelKey", 8),std::string_view("schema_3209d1967d42e55e.ModelKey", 32),table_33,table_36,table_37,{},{},std::nullopt,{},table_38,std::string_view("a9f9c0bd7f94b819b74c69bedd2c90bc5035a1ced9c7357fc82e9437198fa621", 64)};return value;}
 inline constexpr FieldBinding table_39[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelKey*>(p)->kind);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelKey*>(p)->boolean);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelKey*>(p)->integer);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelKey*>(p)->real);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ModelKey*>(p)->text);}}};
 inline const SchemaBinding& binding_ModelKey() noexcept {static constexpr SchemaBinding value{::taut::ModelKey::descriptor,table_39,schema};return value;}
 inline constexpr TypeDescriptor type_40{TypeKind::Bytes};
@@ -1190,7 +1525,7 @@ inline constexpr TypeDescriptor type_42{TypeKind::List,&type_41};
 inline constexpr TypeDescriptor type_43{TypeKind::Bytes};
 inline constexpr FieldDescriptor table_44[] = {FieldDescriptor{std::string_view("handle", 6),std::string_view("handle", 6),1LL,type_40,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("parents", 7),std::string_view("parents", 7),2LL,type_42,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("name", 4),std::string_view("name", 4),3LL,type_43,std::string_view("required", 8),false,false,{}}};
 inline constexpr FactEntry table_45[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Root() noexcept { static constexpr MessageDescriptor value{std::string_view("Root", 4),std::string_view("schema_c33091ed4c22444c.Root", 28),table_44,{},{},{},{},std::nullopt,{},table_45,std::string_view("d2dc3cacb8ee6248e471df336f16f97a60ca6e858dd9cb53cc78593b10861481", 64)};return value;}
+inline const MessageDescriptor& message_Root() noexcept { static constexpr MessageDescriptor value{std::string_view("Root", 4),std::string_view("schema_3209d1967d42e55e.Root", 28),table_44,{},{},{},{},std::nullopt,{},table_45,std::string_view("d2dc3cacb8ee6248e471df336f16f97a60ca6e858dd9cb53cc78593b10861481", 64)};return value;}
 inline constexpr FieldBinding table_46[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Root*>(p)->handle);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Root*>(p)->parents);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Root*>(p)->name);}}};
 inline const SchemaBinding& binding_Root() noexcept {static constexpr SchemaBinding value{::taut::Root::descriptor,table_46,schema};return value;}
 inline constexpr TypeDescriptor type_47{TypeKind::Bytes};
@@ -1201,13 +1536,13 @@ inline constexpr TypeDescriptor type_51{TypeKind::Message,nullptr,nullptr,nullpt
 inline constexpr TypeDescriptor type_52{TypeKind::List,&type_51};
 inline constexpr FieldDescriptor table_53[] = {FieldDescriptor{std::string_view("handle", 6),std::string_view("handle", 6),1LL,type_47,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("parents", 7),std::string_view("parents", 7),2LL,type_49,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("mode", 4),std::string_view("mode", 4),3LL,type_50,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("version", 7),std::string_view("version", 7),4LL,type_52,std::string_view("required", 8),false,false,{}}};
 inline constexpr FactEntry table_54[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Child() noexcept { static constexpr MessageDescriptor value{std::string_view("Child", 5),std::string_view("schema_c33091ed4c22444c.Child", 29),table_53,{},{},{},{},std::nullopt,{},table_54,std::string_view("5677bc00c6cb285807b7521ad5442555dbacfd483e523eba3e3112f1ab936937", 64)};return value;}
+inline const MessageDescriptor& message_Child() noexcept { static constexpr MessageDescriptor value{std::string_view("Child", 5),std::string_view("schema_3209d1967d42e55e.Child", 29),table_53,{},{},{},{},std::nullopt,{},table_54,std::string_view("5677bc00c6cb285807b7521ad5442555dbacfd483e523eba3e3112f1ab936937", 64)};return value;}
 inline constexpr FieldBinding table_55[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Child*>(p)->handle);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Child*>(p)->parents);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Child*>(p)->mode);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Child*>(p)->version);}}};
 inline const SchemaBinding& binding_Child() noexcept {static constexpr SchemaBinding value{::taut::Child::descriptor,table_55,schema};return value;}
 inline constexpr TypeDescriptor type_56{TypeKind::Bytes};
 inline constexpr FieldDescriptor table_57[] = {FieldDescriptor{std::string_view("handle", 6),std::string_view("handle", 6),1LL,type_56,std::string_view("required", 8),false,false,{}}};
 inline constexpr FactEntry table_58[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Close() noexcept { static constexpr MessageDescriptor value{std::string_view("Close", 5),std::string_view("schema_c33091ed4c22444c.Close", 29),table_57,{},{},{},{},std::nullopt,{},table_58,std::string_view("e35cb708dfea2a979db48f8e56f8fccf3dcce399106673f37bed8daebb85b8cf", 64)};return value;}
+inline const MessageDescriptor& message_Close() noexcept { static constexpr MessageDescriptor value{std::string_view("Close", 5),std::string_view("schema_3209d1967d42e55e.Close", 29),table_57,{},{},{},{},std::nullopt,{},table_58,std::string_view("e35cb708dfea2a979db48f8e56f8fccf3dcce399106673f37bed8daebb85b8cf", 64)};return value;}
 inline constexpr FieldBinding table_59[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Close*>(p)->handle);}}};
 inline const SchemaBinding& binding_Close() noexcept {static constexpr SchemaBinding value{::taut::Close::descriptor,table_59,schema};return value;}
 inline constexpr TypeDescriptor type_60{TypeKind::Bytes};
@@ -1215,94 +1550,141 @@ inline constexpr TypeDescriptor type_61{TypeKind::Message,nullptr,nullptr,nullpt
 inline constexpr TypeDescriptor type_62{TypeKind::List,&type_61};
 inline constexpr FieldDescriptor table_63[] = {FieldDescriptor{std::string_view("handle", 6),std::string_view("handle", 6),1LL,type_60,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("version", 7),std::string_view("version", 7),2LL,type_62,std::string_view("required", 8),false,false,{}}};
 inline constexpr FactEntry table_64[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Begin() noexcept { static constexpr MessageDescriptor value{std::string_view("Begin", 5),std::string_view("schema_c33091ed4c22444c.Begin", 29),table_63,{},{},{},{},std::nullopt,{},table_64,std::string_view("ab6988a062f30fbfbe7182ee12566bc342e8c1450c2f537881b4cc4c34fd7ea4", 64)};return value;}
+inline const MessageDescriptor& message_Begin() noexcept { static constexpr MessageDescriptor value{std::string_view("Begin", 5),std::string_view("schema_3209d1967d42e55e.Begin", 29),table_63,{},{},{},{},std::nullopt,{},table_64,std::string_view("ab6988a062f30fbfbe7182ee12566bc342e8c1450c2f537881b4cc4c34fd7ea4", 64)};return value;}
 inline constexpr FieldBinding table_65[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Begin*>(p)->handle);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Begin*>(p)->version);}}};
 inline const SchemaBinding& binding_Begin() noexcept {static constexpr SchemaBinding value{::taut::Begin::descriptor,table_65,schema};return value;}
 inline constexpr TypeDescriptor type_66{TypeKind::Bytes};
 inline constexpr TypeDescriptor type_67{TypeKind::Bytes};
 inline constexpr FieldDescriptor table_68[] = {FieldDescriptor{std::string_view("instance", 8),std::string_view("instance", 8),1LL,type_66,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("concept_id", 10),std::string_view("concept_id", 10),2LL,type_67,std::string_view("required", 8),false,false,{}}};
 inline constexpr FactEntry table_69[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Create() noexcept { static constexpr MessageDescriptor value{std::string_view("Create", 6),std::string_view("schema_c33091ed4c22444c.Create", 30),table_68,{},{},{},{},std::nullopt,{},table_69,std::string_view("f3c1b1a720ab5197b816742c0680859f4c4c8413e9d3d0c1db6451d7159040df", 64)};return value;}
+inline const MessageDescriptor& message_Create() noexcept { static constexpr MessageDescriptor value{std::string_view("Create", 6),std::string_view("schema_3209d1967d42e55e.Create", 30),table_68,{},{},{},{},std::nullopt,{},table_69,std::string_view("f3c1b1a720ab5197b816742c0680859f4c4c8413e9d3d0c1db6451d7159040df", 64)};return value;}
 inline constexpr FieldBinding table_70[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Create*>(p)->instance);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Create*>(p)->concept_id);}}};
 inline const SchemaBinding& binding_Create() noexcept {static constexpr SchemaBinding value{::taut::Create::descriptor,table_70,schema};return value;}
-inline constexpr TypeDescriptor type_71{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_71{TypeKind::BigInt};
 inline constexpr TypeDescriptor type_72{TypeKind::Bytes};
-inline constexpr TypeDescriptor type_73{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelKey::descriptor};
-inline constexpr TypeDescriptor type_74{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelValue::descriptor};
-inline constexpr FieldDescriptor table_75[] = {FieldDescriptor{std::string_view("instance", 8),std::string_view("instance", 8),1LL,type_71,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("property", 8),std::string_view("property", 8),2LL,type_72,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("key", 3),std::string_view("key", 3),3LL,type_73,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("value", 5),std::string_view("value", 5),4LL,type_74,std::string_view("required", 8),false,false,{}}};
-inline constexpr FactEntry table_76[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Set() noexcept { static constexpr MessageDescriptor value{std::string_view("Set", 3),std::string_view("schema_c33091ed4c22444c.Set", 27),table_75,{},{},{},{},std::nullopt,{},table_76,std::string_view("9b85609cf72effba1a36cb2076e18bb9126465af7ff9f0ad91b3a0389a5f71e8", 64)};return value;}
-inline constexpr FieldBinding table_77[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->instance);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->property);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->key);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->value);}}};
-inline const SchemaBinding& binding_Set() noexcept {static constexpr SchemaBinding value{::taut::Set::descriptor,table_77,schema};return value;}
-inline constexpr TypeDescriptor type_78{TypeKind::Bytes};
-inline constexpr TypeDescriptor type_79{TypeKind::Bytes};
-inline constexpr TypeDescriptor type_80{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelKey::descriptor};
-inline constexpr FieldDescriptor table_81[] = {FieldDescriptor{std::string_view("instance", 8),std::string_view("instance", 8),1LL,type_78,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("property", 8),std::string_view("property", 8),2LL,type_79,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("key", 3),std::string_view("key", 3),3LL,type_80,std::string_view("required", 8),false,false,{}}};
-inline constexpr FactEntry table_82[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Remove() noexcept { static constexpr MessageDescriptor value{std::string_view("Remove", 6),std::string_view("schema_c33091ed4c22444c.Remove", 30),table_81,{},{},{},{},std::nullopt,{},table_82,std::string_view("beaae0dc9d38ca5d94a184db92179357ea1f243980c348c523a17a47a6e44bb6", 64)};return value;}
-inline constexpr FieldBinding table_83[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Remove*>(p)->instance);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Remove*>(p)->property);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Remove*>(p)->key);}}};
-inline const SchemaBinding& binding_Remove() noexcept {static constexpr SchemaBinding value{::taut::Remove::descriptor,table_83,schema};return value;}
-inline constexpr TypeDescriptor type_84{TypeKind::Bytes};
-inline constexpr TypeDescriptor type_85{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelKey::descriptor};
-inline constexpr TypeDescriptor type_86{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelValue::descriptor};
-inline constexpr FieldDescriptor table_87[] = {FieldDescriptor{std::string_view("property", 8),std::string_view("property", 8),1LL,type_84,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("key", 3),std::string_view("key", 3),2LL,type_85,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("value", 5),std::string_view("value", 5),3LL,type_86,std::string_view("required", 8),false,false,{}}};
-inline constexpr FactEntry table_88[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_SetStore() noexcept { static constexpr MessageDescriptor value{std::string_view("SetStore", 8),std::string_view("schema_c33091ed4c22444c.SetStore", 32),table_87,{},{},{},{},std::nullopt,{},table_88,std::string_view("8b61918adf989a5a65c6bc6f43d207efce2a0a2d7496ea8ae34ef88db9ed6b1e", 64)};return value;}
-inline constexpr FieldBinding table_89[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::SetStore*>(p)->property);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::SetStore*>(p)->key);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::SetStore*>(p)->value);}}};
-inline const SchemaBinding& binding_SetStore() noexcept {static constexpr SchemaBinding value{::taut::SetStore::descriptor,table_89,schema};return value;}
-inline constexpr TypeDescriptor type_90{TypeKind::Bytes};
-inline constexpr TypeDescriptor type_91{TypeKind::Bytes};
-inline constexpr TypeDescriptor type_92{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Layer::descriptor};
-inline constexpr TypeDescriptor type_93{TypeKind::List,&type_92};
-inline constexpr TypeDescriptor type_94{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Layer::descriptor};
-inline constexpr TypeDescriptor type_95{TypeKind::List,&type_94};
-inline constexpr FieldDescriptor table_96[] = {FieldDescriptor{std::string_view("source", 6),std::string_view("source", 6),1LL,type_90,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("destination", 11),std::string_view("destination", 11),2LL,type_91,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("source_version", 14),std::string_view("source_version", 14),3LL,type_93,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("destination_version", 19),std::string_view("destination_version", 19),4LL,type_95,std::string_view("required", 8),false,false,{}}};
-inline constexpr FactEntry table_97[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Merge() noexcept { static constexpr MessageDescriptor value{std::string_view("Merge", 5),std::string_view("schema_c33091ed4c22444c.Merge", 29),table_96,{},{},{},{},std::nullopt,{},table_97,std::string_view("9dfc6616902a9f0ceacf4af361b9d2e5a6b27cbffd0b3a051e230b799ef0bd9d", 64)};return value;}
-inline constexpr FieldBinding table_98[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Merge*>(p)->source);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Merge*>(p)->destination);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Merge*>(p)->source_version);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Merge*>(p)->destination_version);}}};
-inline const SchemaBinding& binding_Merge() noexcept {static constexpr SchemaBinding value{::taut::Merge::descriptor,table_98,schema};return value;}
-inline constexpr TypeDescriptor type_99{TypeKind::Enum,nullptr,nullptr,nullptr,nullptr,EnumTraits<::taut::RecordKind>::descriptor};
-inline constexpr TypeDescriptor type_100{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Root::descriptor};
-inline constexpr TypeDescriptor type_101{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Child::descriptor};
-inline constexpr TypeDescriptor type_102{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Close::descriptor};
-inline constexpr TypeDescriptor type_103{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Begin::descriptor};
-inline constexpr TypeDescriptor type_104{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Create::descriptor};
-inline constexpr TypeDescriptor type_105{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Set::descriptor};
-inline constexpr TypeDescriptor type_106{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Remove::descriptor};
-inline constexpr TypeDescriptor type_107{TypeKind::Message,nullptr,nullptr,nullptr,::taut::SetStore::descriptor};
-inline constexpr TypeDescriptor type_108{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Merge::descriptor};
-inline constexpr FieldDescriptor table_109[] = {FieldDescriptor{std::string_view("kind", 4),std::string_view("kind", 4),1LL,type_99,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("root", 4),std::string_view("root", 4),2LL,type_100,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("child", 5),std::string_view("child", 5),3LL,type_101,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("close", 5),std::string_view("close", 5),4LL,type_102,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("begin", 5),std::string_view("begin", 5),5LL,type_103,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("create", 6),std::string_view("create", 6),6LL,type_104,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("set", 3),std::string_view("set", 3),7LL,type_105,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("remove", 6),std::string_view("remove", 6),8LL,type_106,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("set_store", 9),std::string_view("set_store", 9),9LL,type_107,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("merge", 5),std::string_view("merge", 5),10LL,type_108,std::string_view("nullable", 8),false,false,{}}};
-inline constexpr OneOfMemberDescriptor table_110[] = {{std::string_view("begin", 5),std::string_view("begin", 5)}, {std::string_view("child", 5),std::string_view("child", 5)}, {std::string_view("close", 5),std::string_view("close", 5)}, {std::string_view("create", 6),std::string_view("create", 6)}, {std::string_view("merge", 5),std::string_view("merge", 5)}, {std::string_view("remove", 6),std::string_view("remove", 6)}, {std::string_view("root", 4),std::string_view("root", 4)}, {std::string_view("set", 3),std::string_view("set", 3)}, {std::string_view("set_store", 9),std::string_view("set_store", 9)}};
-inline constexpr FactEntry table_111[] = {{std::string_view("controlling_field", 17),Fact{Fact::Tag::String,false,0,0,std::string_view("kind", 4)}}};
-inline constexpr OneOfDescriptor table_112[] = {OneOfDescriptor{std::string_view("kind", 4),EnumTraits<::taut::RecordKind>::descriptor,false,false,table_110}};
-inline constexpr ConstraintDescriptor table_113[] = {{std::string_view("taut.oneof.v1", 13),table_111}};
-inline constexpr FactEntry table_114[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Record() noexcept { static constexpr MessageDescriptor value{std::string_view("Record", 6),std::string_view("schema_c33091ed4c22444c.Record", 30),table_109,table_112,table_113,{},{},std::nullopt,{},table_114,std::string_view("1f50f80517564a1a47d5151ad8608a270c6de2d2d40f9dd45c2acef97d373c0b", 64)};return value;}
-inline constexpr FieldBinding table_115[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->kind);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->root);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->child);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->close);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->begin);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->create);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->set);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->remove);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->set_store);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->merge);}}};
-inline const SchemaBinding& binding_Record() noexcept {static constexpr SchemaBinding value{::taut::Record::descriptor,table_115,schema};return value;}
-inline constexpr TypeDescriptor type_116{TypeKind::BigInt};
-inline constexpr TypeDescriptor type_117{TypeKind::Bool};
-inline constexpr FieldDescriptor table_118[] = {FieldDescriptor{std::string_view("operation", 9),std::string_view("operation", 9),1LL,type_116,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("effective", 9),std::string_view("effective", 9),2LL,type_117,std::string_view("required", 8),false,false,{}}};
-inline constexpr FactEntry table_119[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_Decision() noexcept { static constexpr MessageDescriptor value{std::string_view("Decision", 8),std::string_view("schema_c33091ed4c22444c.Decision", 32),table_118,{},{},{},{},std::nullopt,{},table_119,std::string_view("bb13220768996ec14d2463b3bab00dbbc9167b87cf741720b8e939b047fd8b12", 64)};return value;}
-inline constexpr FieldBinding table_120[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Decision*>(p)->operation);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Decision*>(p)->effective);}}};
-inline const SchemaBinding& binding_Decision() noexcept {static constexpr SchemaBinding value{::taut::Decision::descriptor,table_120,schema};return value;}
-inline constexpr TypeDescriptor type_121{TypeKind::BigInt};
-inline constexpr TypeDescriptor type_122{TypeKind::BigInt};
-inline constexpr TypeDescriptor type_123{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Decision::descriptor};
-inline constexpr TypeDescriptor type_124{TypeKind::List,&type_123};
-inline constexpr TypeDescriptor type_125{TypeKind::Bytes};
-inline constexpr TypeDescriptor type_126{TypeKind::List,&type_125};
-inline constexpr FieldDescriptor table_127[] = {FieldDescriptor{std::string_view("change", 6),std::string_view("change", 6),1LL,type_121,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("after_change", 12),std::string_view("after_change", 12),2LL,type_122,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("decisions", 9),std::string_view("decisions", 9),3LL,type_124,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("creations", 9),std::string_view("creations", 9),4LL,type_126,std::string_view("required", 8),false,false,{}}};
-inline constexpr FactEntry table_128[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const MessageDescriptor& message_CommitBody() noexcept { static constexpr MessageDescriptor value{std::string_view("CommitBody", 10),std::string_view("schema_c33091ed4c22444c.CommitBody", 34),table_127,{},{},{},{},std::nullopt,{},table_128,std::string_view("520e4f2ff21e7a038a240c5298bfc3b34893195fe1c2e9941cd10eb0fc102c92", 64)};return value;}
-inline constexpr FieldBinding table_129[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->change);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->after_change);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->decisions);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->creations);}}};
-inline const SchemaBinding& binding_CommitBody() noexcept {static constexpr SchemaBinding value{::taut::CommitBody::descriptor,table_129,schema};return value;}
+inline constexpr FieldDescriptor table_73[] = {FieldDescriptor{std::string_view("rank", 4),std::string_view("rank", 4),1LL,type_71,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("origin", 6),std::string_view("origin", 6),2LL,type_72,std::string_view("required", 8),false,false,{}}};
+inline constexpr FactEntry table_74[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_PlacementToken() noexcept { static constexpr MessageDescriptor value{std::string_view("PlacementToken", 14),std::string_view("schema_3209d1967d42e55e.PlacementToken", 38),table_73,{},{},{},{},std::nullopt,{},table_74,std::string_view("40ac236a7c28c40222de5c0641b056fb29a4f7bae2782a9f34fcb455796f7c18", 64)};return value;}
+inline constexpr FieldBinding table_75[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::PlacementToken*>(p)->rank);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::PlacementToken*>(p)->origin);}}};
+inline const SchemaBinding& binding_PlacementToken() noexcept {static constexpr SchemaBinding value{::taut::PlacementToken::descriptor,table_75,schema};return value;}
+inline constexpr TypeDescriptor type_76{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_77{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_78{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelKey::descriptor};
+inline constexpr TypeDescriptor type_79{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelValue::descriptor};
+inline constexpr TypeDescriptor type_80{TypeKind::Message,nullptr,nullptr,nullptr,::taut::PlacementToken::descriptor};
+inline constexpr TypeDescriptor type_81{TypeKind::Message,nullptr,nullptr,nullptr,::taut::PlacementToken::descriptor};
+inline constexpr TypeDescriptor type_82{TypeKind::Bytes};
+inline constexpr FieldDescriptor table_83[] = {FieldDescriptor{std::string_view("instance", 8),std::string_view("instance", 8),1LL,type_76,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("property", 8),std::string_view("property", 8),2LL,type_77,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("key", 3),std::string_view("key", 3),3LL,type_78,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("value", 5),std::string_view("value", 5),4LL,type_79,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("incarnation", 11),std::string_view("incarnation", 11),5LL,type_80,std::string_view("missing_ok", 10),false,false,{}}, FieldDescriptor{std::string_view("placement", 9),std::string_view("placement", 9),6LL,type_81,std::string_view("missing_ok", 10),false,false,{}}, FieldDescriptor{std::string_view("repeat_recipe", 13),std::string_view("repeat_recipe", 13),7LL,type_82,std::string_view("missing_ok", 10),false,false,{}}};
+inline constexpr FactEntry table_84[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_Set() noexcept { static constexpr MessageDescriptor value{std::string_view("Set", 3),std::string_view("schema_3209d1967d42e55e.Set", 27),table_83,{},{},{},{},std::nullopt,{},table_84,std::string_view("8762f69e1f4003c803af57c1bf25737e3849f0f29dc82007191135e94c0e3cac", 64)};return value;}
+inline constexpr FieldBinding table_85[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->instance);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->property);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->key);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->value);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->incarnation);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->placement);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Set*>(p)->repeat_recipe);}}};
+inline const SchemaBinding& binding_Set() noexcept {static constexpr SchemaBinding value{::taut::Set::descriptor,table_85,schema};return value;}
+inline constexpr TypeDescriptor type_86{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_87{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_88{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelKey::descriptor};
+inline constexpr FieldDescriptor table_89[] = {FieldDescriptor{std::string_view("instance", 8),std::string_view("instance", 8),1LL,type_86,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("property", 8),std::string_view("property", 8),2LL,type_87,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("key", 3),std::string_view("key", 3),3LL,type_88,std::string_view("required", 8),false,false,{}}};
+inline constexpr FactEntry table_90[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_Remove() noexcept { static constexpr MessageDescriptor value{std::string_view("Remove", 6),std::string_view("schema_3209d1967d42e55e.Remove", 30),table_89,{},{},{},{},std::nullopt,{},table_90,std::string_view("beaae0dc9d38ca5d94a184db92179357ea1f243980c348c523a17a47a6e44bb6", 64)};return value;}
+inline constexpr FieldBinding table_91[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Remove*>(p)->instance);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Remove*>(p)->property);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Remove*>(p)->key);}}};
+inline const SchemaBinding& binding_Remove() noexcept {static constexpr SchemaBinding value{::taut::Remove::descriptor,table_91,schema};return value;}
+inline constexpr TypeDescriptor type_92{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_93{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelKey::descriptor};
+inline constexpr TypeDescriptor type_94{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelValue::descriptor};
+inline constexpr FieldDescriptor table_95[] = {FieldDescriptor{std::string_view("property", 8),std::string_view("property", 8),1LL,type_92,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("key", 3),std::string_view("key", 3),2LL,type_93,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("value", 5),std::string_view("value", 5),3LL,type_94,std::string_view("required", 8),false,false,{}}};
+inline constexpr FactEntry table_96[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_SetStore() noexcept { static constexpr MessageDescriptor value{std::string_view("SetStore", 8),std::string_view("schema_3209d1967d42e55e.SetStore", 32),table_95,{},{},{},{},std::nullopt,{},table_96,std::string_view("8b61918adf989a5a65c6bc6f43d207efce2a0a2d7496ea8ae34ef88db9ed6b1e", 64)};return value;}
+inline constexpr FieldBinding table_97[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::SetStore*>(p)->property);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::SetStore*>(p)->key);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::SetStore*>(p)->value);}}};
+inline const SchemaBinding& binding_SetStore() noexcept {static constexpr SchemaBinding value{::taut::SetStore::descriptor,table_97,schema};return value;}
+inline constexpr TypeDescriptor type_98{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_99{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_100{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Layer::descriptor};
+inline constexpr TypeDescriptor type_101{TypeKind::List,&type_100};
+inline constexpr TypeDescriptor type_102{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Layer::descriptor};
+inline constexpr TypeDescriptor type_103{TypeKind::List,&type_102};
+inline constexpr FieldDescriptor table_104[] = {FieldDescriptor{std::string_view("source", 6),std::string_view("source", 6),1LL,type_98,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("destination", 11),std::string_view("destination", 11),2LL,type_99,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("source_version", 14),std::string_view("source_version", 14),3LL,type_101,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("destination_version", 19),std::string_view("destination_version", 19),4LL,type_103,std::string_view("required", 8),false,false,{}}};
+inline constexpr FactEntry table_105[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_Merge() noexcept { static constexpr MessageDescriptor value{std::string_view("Merge", 5),std::string_view("schema_3209d1967d42e55e.Merge", 29),table_104,{},{},{},{},std::nullopt,{},table_105,std::string_view("9dfc6616902a9f0ceacf4af361b9d2e5a6b27cbffd0b3a051e230b799ef0bd9d", 64)};return value;}
+inline constexpr FieldBinding table_106[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Merge*>(p)->source);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Merge*>(p)->destination);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Merge*>(p)->source_version);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Merge*>(p)->destination_version);}}};
+inline const SchemaBinding& binding_Merge() noexcept {static constexpr SchemaBinding value{::taut::Merge::descriptor,table_106,schema};return value;}
+inline constexpr TypeDescriptor type_107{TypeKind::Enum,nullptr,nullptr,nullptr,nullptr,EnumTraits<::taut::RecordKind>::descriptor};
+inline constexpr TypeDescriptor type_108{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Root::descriptor};
+inline constexpr TypeDescriptor type_109{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Child::descriptor};
+inline constexpr TypeDescriptor type_110{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Close::descriptor};
+inline constexpr TypeDescriptor type_111{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Begin::descriptor};
+inline constexpr TypeDescriptor type_112{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Create::descriptor};
+inline constexpr TypeDescriptor type_113{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Set::descriptor};
+inline constexpr TypeDescriptor type_114{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Remove::descriptor};
+inline constexpr TypeDescriptor type_115{TypeKind::Message,nullptr,nullptr,nullptr,::taut::SetStore::descriptor};
+inline constexpr TypeDescriptor type_116{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Merge::descriptor};
+inline constexpr FieldDescriptor table_117[] = {FieldDescriptor{std::string_view("kind", 4),std::string_view("kind", 4),1LL,type_107,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("root", 4),std::string_view("root", 4),2LL,type_108,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("child", 5),std::string_view("child", 5),3LL,type_109,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("close", 5),std::string_view("close", 5),4LL,type_110,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("begin", 5),std::string_view("begin", 5),5LL,type_111,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("create", 6),std::string_view("create", 6),6LL,type_112,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("set", 3),std::string_view("set", 3),7LL,type_113,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("remove", 6),std::string_view("remove", 6),8LL,type_114,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("set_store", 9),std::string_view("set_store", 9),9LL,type_115,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("merge", 5),std::string_view("merge", 5),10LL,type_116,std::string_view("nullable", 8),false,false,{}}};
+inline constexpr OneOfMemberDescriptor table_118[] = {{std::string_view("begin", 5),std::string_view("begin", 5)}, {std::string_view("child", 5),std::string_view("child", 5)}, {std::string_view("close", 5),std::string_view("close", 5)}, {std::string_view("create", 6),std::string_view("create", 6)}, {std::string_view("merge", 5),std::string_view("merge", 5)}, {std::string_view("remove", 6),std::string_view("remove", 6)}, {std::string_view("root", 4),std::string_view("root", 4)}, {std::string_view("set", 3),std::string_view("set", 3)}, {std::string_view("set_store", 9),std::string_view("set_store", 9)}};
+inline constexpr FactEntry table_119[] = {{std::string_view("controlling_field", 17),Fact{Fact::Tag::String,false,0,0,std::string_view("kind", 4)}}};
+inline constexpr OneOfDescriptor table_120[] = {OneOfDescriptor{std::string_view("kind", 4),EnumTraits<::taut::RecordKind>::descriptor,false,false,table_118}};
+inline constexpr ConstraintDescriptor table_121[] = {{std::string_view("taut.oneof.v1", 13),table_119}};
+inline constexpr FactEntry table_122[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_Record() noexcept { static constexpr MessageDescriptor value{std::string_view("Record", 6),std::string_view("schema_3209d1967d42e55e.Record", 30),table_117,table_120,table_121,{},{},std::nullopt,{},table_122,std::string_view("1f50f80517564a1a47d5151ad8608a270c6de2d2d40f9dd45c2acef97d373c0b", 64)};return value;}
+inline constexpr FieldBinding table_123[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->kind);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->root);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->child);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->close);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->begin);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->create);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->set);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->remove);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->set_store);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Record*>(p)->merge);}}};
+inline const SchemaBinding& binding_Record() noexcept {static constexpr SchemaBinding value{::taut::Record::descriptor,table_123,schema};return value;}
+inline constexpr TypeDescriptor type_124{TypeKind::BigInt};
+inline constexpr TypeDescriptor type_125{TypeKind::Bool};
+inline constexpr FieldDescriptor table_126[] = {FieldDescriptor{std::string_view("operation", 9),std::string_view("operation", 9),1LL,type_124,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("effective", 9),std::string_view("effective", 9),2LL,type_125,std::string_view("required", 8),false,false,{}}};
+inline constexpr FactEntry table_127[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_Decision() noexcept { static constexpr MessageDescriptor value{std::string_view("Decision", 8),std::string_view("schema_3209d1967d42e55e.Decision", 32),table_126,{},{},{},{},std::nullopt,{},table_127,std::string_view("bb13220768996ec14d2463b3bab00dbbc9167b87cf741720b8e939b047fd8b12", 64)};return value;}
+inline constexpr FieldBinding table_128[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Decision*>(p)->operation);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::Decision*>(p)->effective);}}};
+inline const SchemaBinding& binding_Decision() noexcept {static constexpr SchemaBinding value{::taut::Decision::descriptor,table_128,schema};return value;}
+inline constexpr TypeDescriptor type_129{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_130{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_131{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelKey::descriptor};
+inline constexpr TypeDescriptor type_132{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Layer::descriptor};
+inline constexpr FieldDescriptor table_133[] = {FieldDescriptor{std::string_view("instance", 8),std::string_view("instance", 8),1LL,type_129,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("property", 8),std::string_view("property", 8),2LL,type_130,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("key", 3),std::string_view("key", 3),3LL,type_131,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("supplied_by", 11),std::string_view("supplied_by", 11),4LL,type_132,std::string_view("required", 8),false,false,{}}};
+inline constexpr FactEntry table_134[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_BindingSource() noexcept { static constexpr MessageDescriptor value{std::string_view("BindingSource", 13),std::string_view("schema_3209d1967d42e55e.BindingSource", 37),table_133,{},{},{},{},std::nullopt,{},table_134,std::string_view("5e8f108f70cf7d679543ddcfd2a32d1d76d37b19a8b8067ded6a0181e1ffa7e7", 64)};return value;}
+inline constexpr FieldBinding table_135[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::BindingSource*>(p)->instance);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::BindingSource*>(p)->property);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::BindingSource*>(p)->key);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::BindingSource*>(p)->supplied_by);}}};
+inline const SchemaBinding& binding_BindingSource() noexcept {static constexpr SchemaBinding value{::taut::BindingSource::descriptor,table_135,schema};return value;}
+inline constexpr TypeDescriptor type_136{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ModelKey::descriptor};
+inline constexpr TypeDescriptor type_137{TypeKind::Message,nullptr,nullptr,nullptr,::taut::PlacementToken::descriptor};
+inline constexpr TypeDescriptor type_138{TypeKind::Message,nullptr,nullptr,nullptr,::taut::PlacementToken::descriptor};
+inline constexpr TypeDescriptor type_139{TypeKind::Bytes};
+inline constexpr FieldDescriptor table_140[] = {FieldDescriptor{std::string_view("key", 3),std::string_view("key", 3),1LL,type_136,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("incarnation", 11),std::string_view("incarnation", 11),2LL,type_137,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("placement", 9),std::string_view("placement", 9),3LL,type_138,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("repeat_recipe", 13),std::string_view("repeat_recipe", 13),4LL,type_139,std::string_view("missing_ok", 10),false,false,{}}};
+inline constexpr FactEntry table_141[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_ActivationEntry() noexcept { static constexpr MessageDescriptor value{std::string_view("ActivationEntry", 15),std::string_view("schema_3209d1967d42e55e.ActivationEntry", 39),table_140,{},{},{},{},std::nullopt,{},table_141,std::string_view("4ff37ec177ae2ef9200a7f1b18461348ae7682e6559ed0cbdf7e8dcbf19ac6d3", 64)};return value;}
+inline constexpr FieldBinding table_142[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ActivationEntry*>(p)->key);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ActivationEntry*>(p)->incarnation);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ActivationEntry*>(p)->placement);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::ActivationEntry*>(p)->repeat_recipe);}}};
+inline const SchemaBinding& binding_ActivationEntry() noexcept {static constexpr SchemaBinding value{::taut::ActivationEntry::descriptor,table_142,schema};return value;}
+inline constexpr TypeDescriptor type_143{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Layer::descriptor};
+inline constexpr TypeDescriptor type_144{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_145{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Layer::descriptor};
+inline constexpr TypeDescriptor type_146{TypeKind::List,&type_145};
+inline constexpr TypeDescriptor type_147{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_148{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_149{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_150{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_151{TypeKind::Message,nullptr,nullptr,nullptr,::taut::BindingSource::descriptor};
+inline constexpr TypeDescriptor type_152{TypeKind::List,&type_151};
+inline constexpr TypeDescriptor type_153{TypeKind::Message,nullptr,nullptr,nullptr,::taut::ActivationEntry::descriptor};
+inline constexpr TypeDescriptor type_154{TypeKind::List,&type_153};
+inline constexpr FieldDescriptor table_155[] = {FieldDescriptor{std::string_view("owner", 5),std::string_view("owner", 5),1LL,type_143,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("scope", 5),std::string_view("scope", 5),2LL,type_144,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("before", 6),std::string_view("before", 6),3LL,type_146,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("instance", 8),std::string_view("instance", 8),4LL,type_147,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("concept_id", 10),std::string_view("concept_id", 10),5LL,type_148,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("definition", 10),std::string_view("definition", 10),6LL,type_149,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("property", 8),std::string_view("property", 8),7LL,type_150,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("binding_sources", 15),std::string_view("binding_sources", 15),8LL,type_152,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("entries", 7),std::string_view("entries", 7),9LL,type_154,std::string_view("required", 8),false,false,{}}};
+inline constexpr FactEntry table_156[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_MapActivation() noexcept { static constexpr MessageDescriptor value{std::string_view("MapActivation", 13),std::string_view("schema_3209d1967d42e55e.MapActivation", 37),table_155,{},{},{},{},std::nullopt,{},table_156,std::string_view("d247c1154e492e5030d7a2ac83a1f0a43efcea4ff53df1c431820a5ec0a59282", 64)};return value;}
+inline constexpr FieldBinding table_157[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->owner);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->scope);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->before);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->instance);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->concept_id);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->definition);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->property);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->binding_sources);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::MapActivation*>(p)->entries);}}};
+inline const SchemaBinding& binding_MapActivation() noexcept {static constexpr SchemaBinding value{::taut::MapActivation::descriptor,table_157,schema};return value;}
+inline constexpr TypeDescriptor type_158{TypeKind::BigInt};
+inline constexpr TypeDescriptor type_159{TypeKind::BigInt};
+inline constexpr TypeDescriptor type_160{TypeKind::Message,nullptr,nullptr,nullptr,::taut::Decision::descriptor};
+inline constexpr TypeDescriptor type_161{TypeKind::List,&type_160};
+inline constexpr TypeDescriptor type_162{TypeKind::Bytes};
+inline constexpr TypeDescriptor type_163{TypeKind::List,&type_162};
+inline constexpr TypeDescriptor type_164{TypeKind::Message,nullptr,nullptr,nullptr,::taut::MapActivation::descriptor};
+inline constexpr TypeDescriptor type_165{TypeKind::List,&type_164};
+inline constexpr FieldDescriptor table_166[] = {FieldDescriptor{std::string_view("change", 6),std::string_view("change", 6),1LL,type_158,std::string_view("nullable", 8),false,false,{}}, FieldDescriptor{std::string_view("after_change", 12),std::string_view("after_change", 12),2LL,type_159,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("decisions", 9),std::string_view("decisions", 9),3LL,type_161,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("creations", 9),std::string_view("creations", 9),4LL,type_163,std::string_view("required", 8),false,false,{}}, FieldDescriptor{std::string_view("map_activations", 15),std::string_view("map_activations", 15),5LL,type_165,std::string_view("required", 8),false,false,{}}};
+inline constexpr FactEntry table_167[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const MessageDescriptor& message_CommitBody() noexcept { static constexpr MessageDescriptor value{std::string_view("CommitBody", 10),std::string_view("schema_3209d1967d42e55e.CommitBody", 34),table_166,{},{},{},{},std::nullopt,{},table_167,std::string_view("b9f46171fc79384eb7783ca5c7a05d39f30668dd78939c6cd7992ea4f02906f9", 64)};return value;}
+inline constexpr FieldBinding table_168[] = {{+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->change);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->after_change);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->decisions);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->creations);}}, {+[](const void* p) noexcept -> const ValueRef {return ValueRef::borrow(static_cast<const ::taut::CommitBody*>(p)->map_activations);}}};
+inline const SchemaBinding& binding_CommitBody() noexcept {static constexpr SchemaBinding value{::taut::CommitBody::descriptor,table_168,schema};return value;}
 using MessageAccessor=const MessageDescriptor& (*)() noexcept;using EnumAccessor=const EnumDescriptor& (*)() noexcept;
-inline constexpr MessageAccessor table_130[] = {::taut::Begin::descriptor, ::taut::BigInteger::descriptor, ::taut::Child::descriptor, ::taut::Close::descriptor, ::taut::CommitBody::descriptor, ::taut::Create::descriptor, ::taut::Decision::descriptor, ::taut::Layer::descriptor, ::taut::Merge::descriptor, ::taut::ModelKey::descriptor, ::taut::ModelValue::descriptor, ::taut::Record::descriptor, ::taut::Remove::descriptor, ::taut::Root::descriptor, ::taut::Set::descriptor, ::taut::SetStore::descriptor};
-inline constexpr EnumAccessor table_131[] = {EnumTraits<::taut::KeyKind>::descriptor, EnumTraits<::taut::RecordKind>::descriptor, EnumTraits<::taut::ValueKind>::descriptor};
-inline constexpr FactEntry table_132[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
-inline const SchemaDescriptor& schema() noexcept {static constexpr SchemaDescriptor value{1,4,std::string_view("schema_c33091ed4c22444c", 23),table_130,table_131,{},table_132};return value;}
+inline constexpr MessageAccessor table_169[] = {::taut::ActivationEntry::descriptor, ::taut::Begin::descriptor, ::taut::BigInteger::descriptor, ::taut::BindingSource::descriptor, ::taut::Child::descriptor, ::taut::Close::descriptor, ::taut::CommitBody::descriptor, ::taut::Create::descriptor, ::taut::Decision::descriptor, ::taut::Layer::descriptor, ::taut::MapActivation::descriptor, ::taut::Merge::descriptor, ::taut::ModelKey::descriptor, ::taut::ModelValue::descriptor, ::taut::PlacementToken::descriptor, ::taut::Record::descriptor, ::taut::Remove::descriptor, ::taut::Root::descriptor, ::taut::Set::descriptor, ::taut::SetStore::descriptor};
+inline constexpr EnumAccessor table_170[] = {EnumTraits<::taut::KeyKind>::descriptor, EnumTraits<::taut::RecordKind>::descriptor, EnumTraits<::taut::ValueKind>::descriptor};
+inline constexpr FactEntry table_171[] = {{std::string_view("max_depth", 9),Fact{Fact::Tag::Int,false,32LL}}, {std::string_view("max_encoded_len", 15),Fact{Fact::Tag::Null}}};
+inline const SchemaDescriptor& schema() noexcept {static constexpr SchemaDescriptor value{1,4,std::string_view("schema_3209d1967d42e55e", 23),table_169,table_170,{},table_171};return value;}
 inline const bool checked = [] { try {const auto& contract=::taut::foundation_contract();
 if(contract.owner!="taut.cpp.foundation" || contract.descriptor!=1 || contract.codec!=1 || contract.adapter!=1 || (contract.capabilities&7)!=7 || contract.guard!=0x5441555443505031ULL) throw std::logic_error("incompatible actual C++ foundation export: require owner taut.cpp.foundation descriptor=1 codec=1 adapter=1 capabilities=7 guard=v1; regenerate/rebind");
 descriptor_detail::check_binding(::taut::Layer::taut_binding());
@@ -1314,45 +1696,57 @@ descriptor_detail::check_binding(::taut::Child::taut_binding());
 descriptor_detail::check_binding(::taut::Close::taut_binding());
 descriptor_detail::check_binding(::taut::Begin::taut_binding());
 descriptor_detail::check_binding(::taut::Create::taut_binding());
+descriptor_detail::check_binding(::taut::PlacementToken::taut_binding());
 descriptor_detail::check_binding(::taut::Set::taut_binding());
 descriptor_detail::check_binding(::taut::Remove::taut_binding());
 descriptor_detail::check_binding(::taut::SetStore::taut_binding());
 descriptor_detail::check_binding(::taut::Merge::taut_binding());
 descriptor_detail::check_binding(::taut::Record::taut_binding());
 descriptor_detail::check_binding(::taut::Decision::taut_binding());
+descriptor_detail::check_binding(::taut::BindingSource::taut_binding());
+descriptor_detail::check_binding(::taut::ActivationEntry::taut_binding());
+descriptor_detail::check_binding(::taut::MapActivation::taut_binding());
 descriptor_detail::check_binding(::taut::CommitBody::taut_binding());
 return true;}catch(const std::exception& error){std::fputs("taut C++ configuration: ",stderr);std::fputs(error.what(),stderr);std::fputc('\n',stderr);std::abort();}}();
 }
-inline const MessageDescriptor& Layer::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Layer();}
-inline const SchemaBinding& Layer::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Layer();}
-inline const MessageDescriptor& BigInteger::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_BigInteger();}
-inline const SchemaBinding& BigInteger::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_BigInteger();}
-inline const MessageDescriptor& ModelValue::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_ModelValue();}
-inline const SchemaBinding& ModelValue::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_ModelValue();}
-inline const MessageDescriptor& ModelKey::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_ModelKey();}
-inline const SchemaBinding& ModelKey::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_ModelKey();}
-inline const MessageDescriptor& Root::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Root();}
-inline const SchemaBinding& Root::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Root();}
-inline const MessageDescriptor& Child::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Child();}
-inline const SchemaBinding& Child::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Child();}
-inline const MessageDescriptor& Close::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Close();}
-inline const SchemaBinding& Close::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Close();}
-inline const MessageDescriptor& Begin::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Begin();}
-inline const SchemaBinding& Begin::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Begin();}
-inline const MessageDescriptor& Create::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Create();}
-inline const SchemaBinding& Create::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Create();}
-inline const MessageDescriptor& Set::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Set();}
-inline const SchemaBinding& Set::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Set();}
-inline const MessageDescriptor& Remove::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Remove();}
-inline const SchemaBinding& Remove::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Remove();}
-inline const MessageDescriptor& SetStore::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_SetStore();}
-inline const SchemaBinding& SetStore::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_SetStore();}
-inline const MessageDescriptor& Merge::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Merge();}
-inline const SchemaBinding& Merge::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Merge();}
-inline const MessageDescriptor& Record::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Record();}
-inline const SchemaBinding& Record::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Record();}
-inline const MessageDescriptor& Decision::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_Decision();}
-inline const SchemaBinding& Decision::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_Decision();}
-inline const MessageDescriptor& CommitBody::descriptor() noexcept {return taut_meta_3305dd7006358a92::message_CommitBody();}
-inline const SchemaBinding& CommitBody::taut_binding() noexcept {return taut_meta_3305dd7006358a92::binding_CommitBody();}
+inline const MessageDescriptor& Layer::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Layer();}
+inline const SchemaBinding& Layer::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Layer();}
+inline const MessageDescriptor& BigInteger::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_BigInteger();}
+inline const SchemaBinding& BigInteger::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_BigInteger();}
+inline const MessageDescriptor& ModelValue::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_ModelValue();}
+inline const SchemaBinding& ModelValue::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_ModelValue();}
+inline const MessageDescriptor& ModelKey::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_ModelKey();}
+inline const SchemaBinding& ModelKey::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_ModelKey();}
+inline const MessageDescriptor& Root::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Root();}
+inline const SchemaBinding& Root::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Root();}
+inline const MessageDescriptor& Child::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Child();}
+inline const SchemaBinding& Child::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Child();}
+inline const MessageDescriptor& Close::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Close();}
+inline const SchemaBinding& Close::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Close();}
+inline const MessageDescriptor& Begin::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Begin();}
+inline const SchemaBinding& Begin::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Begin();}
+inline const MessageDescriptor& Create::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Create();}
+inline const SchemaBinding& Create::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Create();}
+inline const MessageDescriptor& PlacementToken::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_PlacementToken();}
+inline const SchemaBinding& PlacementToken::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_PlacementToken();}
+inline const MessageDescriptor& Set::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Set();}
+inline const SchemaBinding& Set::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Set();}
+inline const MessageDescriptor& Remove::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Remove();}
+inline const SchemaBinding& Remove::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Remove();}
+inline const MessageDescriptor& SetStore::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_SetStore();}
+inline const SchemaBinding& SetStore::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_SetStore();}
+inline const MessageDescriptor& Merge::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Merge();}
+inline const SchemaBinding& Merge::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Merge();}
+inline const MessageDescriptor& Record::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Record();}
+inline const SchemaBinding& Record::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Record();}
+inline const MessageDescriptor& Decision::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_Decision();}
+inline const SchemaBinding& Decision::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_Decision();}
+inline const MessageDescriptor& BindingSource::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_BindingSource();}
+inline const SchemaBinding& BindingSource::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_BindingSource();}
+inline const MessageDescriptor& ActivationEntry::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_ActivationEntry();}
+inline const SchemaBinding& ActivationEntry::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_ActivationEntry();}
+inline const MessageDescriptor& MapActivation::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_MapActivation();}
+inline const SchemaBinding& MapActivation::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_MapActivation();}
+inline const MessageDescriptor& CommitBody::descriptor() noexcept {return taut_meta_0231e4f7246c8daa::message_CommitBody();}
+inline const SchemaBinding& CommitBody::taut_binding() noexcept {return taut_meta_0231e4f7246c8daa::binding_CommitBody();}
 } // namespace taut

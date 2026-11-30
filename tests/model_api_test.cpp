@@ -40,7 +40,9 @@ TEST(Records, GeneratedCppMatchesIndependentPythonCorpus) {
     while (input >> name >> kind >> bytes) {
         SCOPED_TRACE(name);
         const auto encoded = hex(bytes);
-        if (kind == "Record") {
+        if (kind == "DamagedCommitBody") {
+            EXPECT_THROW((void)c::decode_commit(encoded), gyldan::base::Damaged);
+        } else if (kind == "Record") {
             auto document = c::decode_record(encoded);
             EXPECT_EQ(c::encode(document), encoded);
             if (name == "set_0") {
@@ -52,12 +54,31 @@ TEST(Records, GeneratedCppMatchesIndependentPythonCorpus) {
                               c::RecordFields::value(document.wire().set->value).as_real()),
                           0x7ff8000000001234ULL);
             }
+            if (name == "key_4") {
+                const auto placement = c::RecordFields::keyed_placement(*document.wire().set);
+                ASSERT_TRUE(placement && placement->authored && placement->authored->recipe);
+                EXPECT_EQ(placement->incarnation.rank, 5U);
+                EXPECT_EQ(placement->authored->token.rank, 11U);
+                EXPECT_EQ(placement->authored->recipe->back(), 31U);
+            }
         } else {
-            EXPECT_EQ(c::encode(c::decode_commit(encoded)), encoded);
+            ASSERT_EQ(kind, "CommitBody");
+            const auto document = c::decode_commit(encoded);
+            EXPECT_EQ(c::encode(document), encoded);
+            if (name == "activation") {
+                ASSERT_EQ(document.wire().map_activations.size(), 1U);
+                const auto activation = c::RecordFields::activation(document.wire().map_activations.front());
+                ASSERT_EQ(activation.entries.size(), 2U);
+                EXPECT_EQ(activation.entries[0].key, c::Key::flag(false));
+                EXPECT_EQ(activation.entries[0].placement.token.rank, 3U);
+                EXPECT_FALSE(activation.entries[0].placement.recipe);
+                ASSERT_TRUE(activation.entries[1].placement.recipe);
+                EXPECT_EQ(activation.entries[1].placement.recipe->back(), 31U);
+            }
         }
         ++count;
     }
-    EXPECT_EQ(count, 23U);
+    EXPECT_EQ(count, 28U);
 }
 
 TEST(Records, OwningFactoriesPreserveEveryValueAndKeyAndSurviveMoves) {
@@ -77,13 +98,18 @@ TEST(Records, OwningFactoriesPreserveEveryValueAndKeyAndSurviveMoves) {
                           c::Key::text(std::string("k\0", 2))};
     for (const auto &value : values) {
         for (const auto &key : keys) {
-            const auto original = c::Records::set({id(), "property", key}, value);
+            std::optional<c::KeyedPlacement> placement;
+            if (key.kind() != c::KeyKind::none) {
+                placement = c::KeyedPlacement{{1, id()}, c::MapPlacement{{2, id()}, std::nullopt}};
+            }
+            const auto original = c::Records::set({id(), "property", key}, value, placement);
             auto bytes = c::encode(original);
             auto decoded = c::decode_record(bytes);
             bytes.assign(300, 0);
             auto moved = std::move(decoded);
             EXPECT_EQ(c::RecordFields::value(moved.wire().set->value), value);
             EXPECT_EQ(c::RecordFields::key(moved.wire().set->key), key);
+            EXPECT_EQ(c::RecordFields::keyed_placement(*moved.wire().set), placement);
             EXPECT_EQ(c::encode(moved), c::encode(original));
             const auto copy = moved;
             EXPECT_EQ(c::encode(copy), c::encode(original));
@@ -100,11 +126,14 @@ TEST(Records, TrustedFactoriesExceedDefaultRecordAndStringBudgets) {
     EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason,
                         [&] { (void)c::decode_record(record.encoded()); }),
               gyldan::base::Damage::invalid_value);
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
+                        [&] { (void)c::decode_record(record.encoded()); }),
+              c::DecodeBudget::record_bytes);
     c::DecodeLimits wider_record;
     wider_record.record_bytes = gyldan::base::ByteCount::mebibytes(32);
-    EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason,
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
                         [&] { (void)c::decode_record(record.encoded(), wider_record); }),
-              gyldan::base::Damage::invalid_value);
+              c::DecodeBudget::string_bytes);
     wider_record.string_bytes = gyldan::base::ByteCount::mebibytes(32);
     const auto decoded = c::decode_record(record.encoded(), wider_record);
     EXPECT_TRUE(decoded.encoded() == record.encoded());
@@ -128,9 +157,12 @@ TEST(Records, TrustedCommitFactoryExceedsDefaultElementBudget) {
     EXPECT_FALSE(commit.wire().decisions.back().operation.is_negative());
     EXPECT_TRUE(std::ranges::equal(commit.wire().decisions.back().operation.argument(),
                                    std::array<std::uint8_t, 3>{0x01, 0x86, 0xa1}));
-    EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason,
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
                         [&] { (void)c::decode_commit(commit.encoded()); }),
-              gyldan::base::Damage::invalid_value);
+              c::DecodeBudget::items);
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::limit,
+                        [&] { (void)c::decode_commit(commit.encoded()); }),
+              c::default_decode_items);
     c::DecodeLimits wider_elements;
     wider_elements.elements = c::NumericCodec::from_external<c::ElementLimit>(1000000);
     const auto decoded = c::decode_commit(commit.encoded(), wider_elements);

@@ -337,15 +337,18 @@ either.
   reads now, whether the child wrote it or only reads it through from its
   parent. So a copy-on-write child's older view of a named property replaces
   a later value in the parent.
-- **CORE-101.** A merge skips each selected property whose value the parent
-  already has. If none differs, the merge makes no change and returns the
+- **CORE-101.** A merge skips a selected effect when its final value and
+  effective map placement agree with the receiver. A stable map binding copies
+  the selected source's durable position and repeat recipe when applicable.
+  If no effect differs, the merge makes no change and returns the
   number of the parent's latest change.
 - **CORE-102.** A merge of everything selects every property the child itself
-  has written and every instance it has created. A merge leaves the child
+  has written, including map moves with equal values, and every instance it has
+  created. A merge leaves the child
   unchanged.
 - **CORE-103.** A merge carries removals: a selected property with no value
   in the child and a value in the parent is removed in the parent. The
-  parent's history keeps the old value.
+  parent's history keeps the old value and map placement in the old capture.
 - **CORE-104.** A merge creates in the parent each instance the parent cannot
   see and needs in order to read what was merged: the instance that owns a
   merged value, its concept, that concept's property definitions, and any
@@ -508,8 +511,8 @@ either.
 - **CORE-55.** Two stored values are equal only if both type and content
   match. So an integer of any size is not a number even when it fits 64
   bits, a boolean is not a number, and a null and a null reference differ.
-  This is the equality that decides, at commit, whether a write changed
-  anything. A value whose content does not agree with its type, or whose
+  This decides whether the typed value changed at commit. Map placement is
+  compared independently. A value whose content does not agree with its type, or whose
   type is unknown, cannot be made.
 - **CORE-51.** An integer key has one form whatever its size.
 - **CORE-52.** A float key of negative zero is the key zero. NaN is not a key.
@@ -517,6 +520,11 @@ either.
   integers by value whatever their size, then floats, then text by code
   point. The keys of a property are listed in that order and include only the
   entries that have a value in the state read.
+  Ordered map entries are a separate projection over the same tagged keys
+  and winning slots. Positions compare positive 64-bit ranks and then the UUID
+  bytes of the allocating handle. An ordinary insertion or move appends in
+  its captured layer view. Concurrent independent layers compose according to
+  this comparison and the existing visibility precedence.
 - **CORE-56.** A key tells a caller which kind it is and gives its content. A
   position and an integer of any size are one kind. An integer key that does
   not fit 64 bits is given as an integer of any size.
@@ -665,7 +673,9 @@ either.
   - a transaction began: the handle, and the version the transaction reads
     at;
   - an instance was created: the instance and its concept;
-  - a value was written: the instance, the property, the key and the value;
+  - a value was written: the instance, the property, the key and the value,
+    with a raw incarnation for every live keyed slot and any authored map
+    placement and repeat provenance;
   - a value was removed: the instance, the property and the key;
   - a store property was written: the property, the key and the value;
   - a merge: the handle it copies from, the handle it copies to, the
@@ -686,7 +696,9 @@ either.
   belongs to the layer of the handle that the unit's first record names; for
   a merge, whose first record names two, that is the handle it copies to
   (CORE-136). Replaying the records gives the same database, including the
-  same order in which instances were created.
+  same instance creation order and captured map order. Commit bodies carry
+  resolved schema activation sequences, including activation-owned recipes.
+  Map state, counters and schema become visible in the same publication.
 - **CORE-65.** Making a root, making a child and closing a handle take no
   change number. Each is recorded as a unit of its own, whose commit says
   where it falls among the numbered changes of its handle. For a child, that
@@ -700,11 +712,14 @@ either.
 - **CORE-68.** A write's record is made when the call is made. A call that is
   refused adds no record, and neither does a read. Where a transaction's
   records write one entry more than once, the last is its write. The records
-  of a transaction that is rolled back are never applied.
+  of a transaction that is rolled back are never applied. Accepted ordinary
+  calls record their raw keyed tuple at call time. Generated bootstrap, merge
+  and conversion writes record the resolved effect tuple.
 - **CORE-78.** A transaction whose commit finds that nothing changed ends as
   a rollback: it takes no change number, and a replay applies none of its
   records. Its commit call still returns, with the number the handle already
   had (CORE-11).
+  A same-value map move is a change, including a terminal delete and reinsert.
 - **CORE-74.** Each recorded unit, which is a transaction, a merge or a call
   of CORE-65, has a UUID of its own, given when it starts. Whatever stores
   the records names the unit by that UUID. A retry is a new unit and uses a
@@ -739,12 +754,14 @@ either.
 - **CORE-62.** The encoding is the same on every machine and has a version.
   The version is named here and kept once beside the records by whatever
   stores them. It is not in each record.
+  Application encoding 2 carries map placement. An earlier alpha encoding
+  is refused on warm open and before journal replay.
 - **CORE-63.** Records hold values as the model defines them. Nothing derived
   for a storage structure, such as an encoded key, is in a record. A record
   names an instance, a handle and a transaction by UUID, never by a number
   that exists only while a database is open. It names a property by the
-  property's name beside the owning instance's UUID, and carries no UUID for
-  a property.
+  property's name beside the owning instance's UUID. A map activation proof
+  additionally names its effective definition and supplying schema coordinates.
 - **CORE-69.** Bytes that are not a record or a commit are refused with the
   shared error of gyldan-base, with the reason that describes the bytes:
   they end early (`cut_short`); they are of a kind or a version that is not

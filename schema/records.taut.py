@@ -1,5 +1,5 @@
 """Core logical records. Fixed choice/field IDs; no journal framing."""
-from taut.ir.dsl import BIGINT, BOOL, BYTES, INT, Case, Enum, F, List, Msg, OneOf, Ref, schema
+from taut.ir.dsl import BIGINT, BOOL, BYTES, INT, MISSING_OK, Case, Enum, F, List, Msg, OneOf, Ref, schema
 ValueKind = Enum('ValueKind', text=0, integer=1, real=2, bigint=3, boolean=4, null_value=5, reference=6)
 KeyKind = Enum('KeyKind', none=0, boolean=1, integer=2, real=3, text=4)
 RecordKind = Enum('RecordKind', root=0, child=1, close=2, begin=3, create=4, set=5, remove=6, set_store=7, merge=8)
@@ -17,7 +17,10 @@ SCHEMA = schema(ValueKind, KeyKind, RecordKind,
     Child=Msg(handle=F(1,BYTES), parents=F(2,List(BYTES)), mode=F(3,INT), version=F(4,List(Ref('Layer')))),
     Close=Msg(handle=F(1,BYTES)), Begin=Msg(handle=F(1,BYTES), version=F(2,List(Ref('Layer')))),
     Create=Msg(instance=F(1,BYTES), concept_id=F(2,BYTES)),
-    Set=Msg(instance=F(1,BYTES), property=F(2,BYTES), key=F(3,Ref('ModelKey')), value=F(4,Ref('ModelValue'))),
+    PlacementToken=Msg(rank=F(1,BIGINT), origin=F(2,BYTES)),
+    Set=Msg(instance=F(1,BYTES), property=F(2,BYTES), key=F(3,Ref('ModelKey')), value=F(4,Ref('ModelValue')),
+        incarnation=F(5,Ref('PlacementToken'),optional=MISSING_OK), placement=F(6,Ref('PlacementToken'),optional=MISSING_OK),
+        repeat_recipe=F(7,BYTES,optional=MISSING_OK)),
     Remove=Msg(instance=F(1,BYTES), property=F(2,BYTES), key=F(3,Ref('ModelKey'))),
     SetStore=Msg(property=F(1,BYTES), key=F(2,Ref('ModelKey')), value=F(3,Ref('ModelValue'))),
     Merge=Msg(source=F(1,BYTES), destination=F(2,BYTES), source_version=F(3,List(Ref('Layer'))), destination_version=F(4,List(Ref('Layer')))),
@@ -27,5 +30,12 @@ SCHEMA = schema(ValueKind, KeyKind, RecordKind,
         set=F(7,Ref('Set'),Case(kind=RecordKind.set)), remove=F(8,Ref('Remove'),Case(kind=RecordKind.remove)),
         set_store=F(9,Ref('SetStore'),Case(kind=RecordKind.set_store)), merge=F(10,Ref('Merge'),Case(kind=RecordKind.merge))),
     Decision=Msg(operation=F(1,BIGINT), effective=F(2,BOOL)),
-    CommitBody=Msg(change=F(1,BIGINT,optional=True), after_change=F(2,BIGINT), decisions=F(3,List(Ref('Decision'))), creations=F(4,List(BYTES))),
+    BindingSource=Msg(instance=F(1,BYTES), property=F(2,BYTES), key=F(3,Ref('ModelKey')), supplied_by=F(4,Ref('Layer'))),
+    ActivationEntry=Msg(key=F(1,Ref('ModelKey')), incarnation=F(2,Ref('PlacementToken')),
+        placement=F(3,Ref('PlacementToken')), repeat_recipe=F(4,BYTES,optional=MISSING_OK)),
+    MapActivation=Msg(owner=F(1,Ref('Layer')), scope=F(2,BYTES), before=F(3,List(Ref('Layer'))),
+        instance=F(4,BYTES), concept_id=F(5,BYTES), definition=F(6,BYTES), property=F(7,BYTES),
+        binding_sources=F(8,List(Ref('BindingSource'))), entries=F(9,List(Ref('ActivationEntry')))),
+    CommitBody=Msg(change=F(1,BIGINT,optional=True), after_change=F(2,BIGINT), decisions=F(3,List(Ref('Decision'))),
+        creations=F(4,List(BYTES)), map_activations=F(5,List(Ref('MapActivation')))),
 )

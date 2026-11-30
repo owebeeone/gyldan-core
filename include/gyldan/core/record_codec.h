@@ -7,26 +7,49 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <tuple>
 #include "gyldan/base/bytes.h"
 #include "gyldan/base/byte_quantity.h"
 #include "gyldan/core/condition.h"
 #include "gyldan/core/identities.h"
+#include "gyldan/core/map_order.h"
 #include <cpp/api.hpp>
 
 namespace gyldan::core {
 using RecordBytes = base::Bytes;
 struct RecordEncodingTag;
 using RecordEncodingVersion = Ordinal<RecordEncodingTag>;
-inline constexpr auto record_encoding_version = RecordEncodingVersion::first();
+inline constexpr auto record_encoding_version = RecordEncodingVersion::first().next();
 struct ElementLimitTag;
 struct DepthLimitTag;
 using ElementLimit = Ordinal<ElementLimitTag>;
 using DepthLimit = Ordinal<DepthLimitTag>;
+inline constexpr std::uint64_t default_decode_items = 500'000;
+
+enum class DecodeBudget { items, record_bytes, string_bytes, depth };
+
+class DecodeBudgetExceeded : public base::Damaged {
+    DecodeBudget budget_;
+    std::uint64_t limit_;
+
+  public:
+    DecodeBudgetExceeded(DecodeBudget budget, std::uint64_t limit)
+        : base::Damaged(base::Damage::invalid_value, "record decode budget"),
+          budget_(budget), limit_(limit) {}
+
+    DecodeBudget budget() const noexcept {
+        return budget_;
+    }
+
+    std::uint64_t limit() const noexcept {
+        return limit_;
+    }
+};
 
 struct DecodeLimits {
     base::ByteCount record_bytes = base::ByteCount::mebibytes(16);
     base::ByteCount string_bytes = base::ByteCount::mebibytes(8);
-    ElementLimit elements = NumericCodec::from_external<ElementLimit>(100000);
+    ElementLimit elements = NumericCodec::from_external<ElementLimit>(default_decode_items);
     DepthLimit depth = NumericCodec::from_external<DepthLimit>(32);
 };
 
@@ -41,9 +64,9 @@ class Preflight {
     Preflight(base::ByteView bytes, const DecodeLimits &limits) : bytes_(bytes), limits_(limits) {}
 
     void run() {
-        if (NumericCodec::to_external(limits_.depth) == 0 ||
-            bytes_.size() > base::NumberAccess::raw(limits_.record_bytes)) {
-            damage(base::Damage::invalid_value);
+        if (bytes_.size() > base::NumberAccess::raw(limits_.record_bytes)) {
+            throw DecodeBudgetExceeded(DecodeBudget::record_bytes,
+                                       base::NumberAccess::raw(limits_.record_bytes));
         }
         item(0);
         if (offset_ != bytes_.size()) {
@@ -79,8 +102,9 @@ class Preflight {
     }
 
     void item(std::uint64_t depth) {
-        if (++elements_ > NumericCodec::to_external(limits_.elements)) {
-            damage(base::Damage::invalid_value);
+        const auto item_limit = NumericCodec::to_external(limits_.elements);
+        if (++elements_ > item_limit) {
+            throw DecodeBudgetExceeded(DecodeBudget::items, item_limit);
         }
         const auto initial = byte();
         const auto major = initial >> 5U;
@@ -96,11 +120,12 @@ class Preflight {
             return;
         }
         if (major == 2) {
-            if (count > base::NumberAccess::raw(limits_.string_bytes)) {
-                damage(base::Damage::invalid_value);
-            }
             if (count > bytes_.size() - offset_) {
                 damage(base::Damage::cut_short);
+            }
+            if (count > base::NumberAccess::raw(limits_.string_bytes)) {
+                throw DecodeBudgetExceeded(DecodeBudget::string_bytes,
+                                           base::NumberAccess::raw(limits_.string_bytes));
             }
             offset_ += static_cast<std::size_t>(count);
             return;
@@ -109,18 +134,14 @@ class Preflight {
             if (count != 2 && count != 3) {
                 damage(base::Damage::unknown_kind);
             }
-            if (depth >= std::min<std::uint64_t>(32, NumericCodec::to_external(limits_.depth))) {
-                damage(base::Damage::invalid_value);
-            }
+            nest(depth);
             item(depth + 1);
             return;
         }
         if (major != 4 && major != 5) {
             damage(base::Damage::unknown_kind);
         }
-        if (depth >= std::min<std::uint64_t>(32, NumericCodec::to_external(limits_.depth))) {
-            damage(base::Damage::invalid_value);
-        }
+        nest(depth);
         // Every child needs at least one byte; division avoids overflow for maps.
         if (major == 5 && count > 10) {
             damage(base::Damage::invalid_value);
@@ -129,14 +150,21 @@ class Preflight {
         if (count > (bytes_.size() - offset_) / per_entry) {
             damage(base::Damage::cut_short);
         }
-        if (count > (NumericCodec::to_external(limits_.elements) - elements_) / per_entry) {
-            damage(base::Damage::invalid_value);
+        if (count > (item_limit - elements_) / per_entry) {
+            throw DecodeBudgetExceeded(DecodeBudget::items, item_limit);
         }
         for (std::uint64_t i = 0; i < count; ++i) {
             item(depth + 1);
             if (major == 5) {
                 item(depth + 1);
             }
+        }
+    }
+
+    void nest(std::uint64_t depth) const {
+        const auto limit = std::min<std::uint64_t>(32, NumericCodec::to_external(limits_.depth));
+        if (depth >= limit) {
+            throw DecodeBudgetExceeded(DecodeBudget::depth, limit);
         }
     }
 
@@ -338,6 +366,119 @@ inline void property(std::string_view name) {
     }
 }
 
+inline LayerChange coordinate(const taut::Layer &layer) {
+    return {uuid(layer.handle), ChangeNumberCodec::from_external(counter(layer.change))};
+}
+
+inline PlacementToken token(const taut::PlacementToken &wire) {
+    const auto rank = counter(wire.rank);
+    if (rank == 0) {
+        damage(base::Damage::invalid_value);
+    }
+    return {rank, uuid(wire.origin)};
+}
+
+inline std::optional<PlacementRecipe> recipe(std::optional<std::string_view> bytes) {
+    if (!bytes) {
+        return std::nullopt;
+    }
+    PlacementRecipe result{};
+    if (bytes->size() != result.size()) {
+        damage(base::Damage::invalid_value);
+    }
+    std::ranges::copy(base::view_of(*bytes), result.begin());
+    return result;
+}
+
+inline std::optional<KeyedPlacement> keyed_placement(const taut::Set &wire) {
+    if (!wire.incarnation) {
+        if (wire.key.kind != taut::KeyKind::None || wire.placement || wire.repeat_recipe) {
+            damage(base::Damage::invalid_value);
+        }
+        return std::nullopt;
+    }
+    if (wire.key.kind == taut::KeyKind::None || (!wire.placement && wire.repeat_recipe)) {
+        damage(base::Damage::invalid_value);
+    }
+    return KeyedPlacement{
+        token(*wire.incarnation),
+        wire.placement ? std::optional(MapPlacement{token(*wire.placement), recipe(wire.repeat_recipe)})
+                       : std::nullopt};
+}
+
+inline MapActivation activation(const taut::MapActivation &wire) {
+    auto result = MapActivation{
+        coordinate(wire.owner), uuid(wire.scope), version(wire.before), uuid(wire.instance),
+        {uuid(wire.concept_id), uuid(wire.definition), {}}, std::string(wire.property), {}};
+    property(result.property);
+    if (result.before.layers().front().handle != result.scope || wire.binding_sources.empty()) {
+        damage(base::Damage::invalid_value);
+    }
+    const auto &before = result.before.layers();
+    const auto owner = std::ranges::find(before, result.owner.handle, &LayerChange::handle);
+    if (owner == before.end() || owner->change == ChangeNumberCodec::from_external(std::numeric_limits<std::uint64_t>::max()) ||
+        owner->change.next() != result.owner.change) {
+        damage(base::Damage::invalid_value);
+    }
+    std::set<std::tuple<Uuid, std::string, Key>> proof_slots;
+    for (const auto &source : wire.binding_sources) {
+        property(source.property);
+        PropertyRef slot{uuid(source.instance), std::string(source.property), key(source.key)};
+        const auto supplied = coordinate(source.supplied_by);
+        const auto origin = std::ranges::find(before, supplied.handle, &LayerChange::handle);
+        const auto limit = supplied.handle == result.owner.handle
+                               ? result.owner.change
+                               : origin == before.end() ? ChangeNumber::before_first() : origin->change;
+        if (supplied.change == ChangeNumber::before_first() || supplied.change > limit ||
+            !proof_slots.emplace(slot.instance, slot.property, slot.key).second) {
+            damage(base::Damage::invalid_value);
+        }
+        result.binding.sources.push_back({std::move(slot), supplied});
+    }
+    const auto &proof = result.binding.sources;
+    if (proof.size() < 2) {
+        damage(base::Damage::missing);
+    }
+    auto concept_id = result.binding.concept_id;
+    for (std::size_t index = 0; index + 2 < proof.size(); ++index) {
+        const auto &edge = proof[index].slot;
+        if (edge.instance != concept_id || edge.property != "extends" || edge.key.kind() != KeyKind::text) {
+            damage(base::Damage::invalid_value);
+        }
+        try {
+            concept_id = Uuid::parse(edge.key.as_text());
+        } catch (const base::InvalidArgument &) {
+            damage(base::Damage::invalid_value);
+        }
+        if (concept_id.text() != edge.key.as_text()) {
+            damage(base::Damage::not_canonical);
+        }
+    }
+    const auto &attachment = proof[proof.size() - 2].slot;
+    const auto &shape = proof.back().slot;
+    if (attachment != PropertyRef{concept_id, "properties", Key::text(result.property)} ||
+        shape != PropertyRef{result.binding.definition, "shape", Key::none()}) {
+        damage(base::Damage::invalid_value);
+    }
+    std::set<Key> keys;
+    std::set<PlacementToken> incarnations;
+    for (const auto &wire_entry : wire.entries) {
+        MapActivationEntry row{key(wire_entry.key), token(wire_entry.incarnation),
+                               {token(wire_entry.placement), recipe(wire_entry.repeat_recipe)}};
+        if (row.key.kind() == KeyKind::none || !keys.insert(row.key).second ||
+            !incarnations.insert(row.incarnation).second ||
+            (!result.entries.empty() && result.entries.back().placement.token >= row.placement.token)) {
+            damage(base::Damage::invalid_value);
+        }
+        result.entries.push_back(std::move(row));
+    }
+    return result;
+}
+
+inline void validate(const taut::MapActivation &wire) {
+    (void)activation(wire);
+}
+
 inline void validate(const taut::Record &r) {
     const auto arms =
         static_cast<unsigned>(r.root.has_value()) + static_cast<unsigned>(r.child.has_value()) +
@@ -412,6 +553,7 @@ inline void validate(const taut::Record &r) {
         property(r.set->property);
         (void)key(r.set->key);
         (void)value(r.set->value);
+        (void)keyed_placement(*r.set);
         break;
     }
     case taut::RecordKind::Remove: {
@@ -462,7 +604,7 @@ inline void validate(const taut::CommitBody &body) {
                                                  // numbered commits.
         }
     } else {
-        if (!body.decisions.empty() || !body.creations.empty()) {
+        if (!body.decisions.empty() || !body.creations.empty() || !body.map_activations.empty()) {
             damage(base::Damage::invalid_value);
         }
     }
@@ -479,6 +621,18 @@ inline void validate(const taut::CommitBody &body) {
         if (!ids.insert(uuid(creation)).second) {
             damage(base::Damage::invalid_value);
         }
+    }
+    std::optional<std::tuple<Uuid, Uuid, Uuid, std::string>> previous_activation;
+    std::set<std::tuple<Uuid, Uuid, std::string>> collections;
+    for (const auto &wire : body.map_activations) {
+        const auto row = activation(wire);
+        const auto current = std::tuple(row.scope, row.instance, row.binding.definition, row.property);
+        if (!body.change || row.owner.change != ChangeNumberCodec::from_external(counter(*body.change)) ||
+            (previous_activation && *previous_activation >= current) ||
+            !collections.emplace(row.scope, row.instance, row.property).second) {
+            damage(base::Damage::invalid_value);
+        }
+        previous_activation = current;
     }
 }
 

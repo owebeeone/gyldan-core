@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 from taut.ir.load import load_schema
+from taut.wire import cbor
 from taut.wire.codec import encode
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,20 +32,60 @@ def corpus():
     keys = [dict(kind='boolean',boolean=False),dict(kind='integer',integer=dict(negative=False,magnitude=b'')),
             dict(kind='integer',integer=dict(negative=True,magnitude=b'\x01'+bytes(16))),
             dict(kind='real',real=bytes(8)),dict(kind='text',text=b'key\0\xff')]
+    recipe = bytes(range(32))
     for i, key in enumerate(keys):
-        cases.append((f'key_{i}',dict(kind='set',set=dict(instance=child,property=b'p',key=key,value=values[0]))))
+        incarnation = dict(rank=i+1, origin=uid)
+        authored = dict(placement=dict(rank=i+7, origin=child), repeat_recipe=recipe) if i == 4 else {}
+        cases.append((f'key_{i}',dict(kind='set',set=dict(instance=child,property=b'p',key=key,value=values[0],
+                                                        incarnation=incarnation, **authored))))
     lines = [f'{name}\tRecord\t{encode(schema,"Record",value).hex()}' for name,value in cases]
     for name, value in [('numbered',dict(change=2**64-1,after_change=2**64-2,
-         decisions=[dict(operation=1,effective=True),dict(operation=2,effective=False)],creations=[child])),
-         ('lifecycle',dict(after_change=7,decisions=[],creations=[]))]:
+         decisions=[dict(operation=1,effective=True),dict(operation=2,effective=False)],
+         creations=[child],map_activations=[])),
+         ('lifecycle',dict(after_change=7,decisions=[],creations=[],map_activations=[]))]:
         lines.append(f'{name}\tCommitBody\t{encode(schema,"CommitBody",value).hex()}')
+
+    owner = dict(handle=uid, change=2)
+    before = dict(handle=uid, change=1)
+    activation = dict(
+        owner=owner, scope=uid, before=[before], instance=child, concept_id=uid, definition=child,
+        property=b'p', binding_sources=[
+            dict(instance=uid, property=b'properties', key=dict(kind='text', text=b'p'), supplied_by=before),
+            dict(instance=child, property=b'shape', key=no_key, supplied_by=owner),
+        ],
+        entries=[
+            dict(key=keys[0], incarnation=dict(rank=1, origin=uid), placement=dict(rank=3, origin=uid)),
+            dict(key=keys[1], incarnation=dict(rank=2, origin=uid), placement=dict(rank=4, origin=uid),
+                 repeat_recipe=recipe),
+        ],
+    )
+    body = dict(change=2, after_change=1, decisions=[dict(operation=1, effective=True)],
+                creations=[], map_activations=[activation])
+    wire = cbor.loads(encode(schema, "CommitBody", body))
+    first, second = wire[5][0][9]
+    assert first.get(4) is None and second[4] == recipe
+    # The Core application specifies omission for an absent activation recipe.
+    # Taut's optional encoding may provide an explicit null instead.
+    first.pop(4, None)
+    valid = cbor.dumps(wire)
+    lines.append(f'activation\tCommitBody\t{valid.hex()}')
+
+    for name, malformed in (('null', None), ('wrong_kind', 7), ('wrong_size', bytes(31))):
+        first[4] = malformed
+        lines.append(f'activation_recipe_{name}\tDamagedCommitBody\t{cbor.dumps(wire).hex()}')
+    first.pop(4)
+
+    repeated = cbor.dumps(second)
+    assert repeated[0] == 0xa4 and valid.count(repeated) == 1
+    duplicate = bytes([0xa5]) + repeated[1:] + cbor.dumps(4) + cbor.dumps(recipe)
+    lines.append(f'activation_recipe_duplicate\tDamagedCommitBody\t{valid.replace(repeated, duplicate).hex()}')
     return '\n'.join(lines)+'\n'
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check',action='store_true')
     args=parser.parse_args()
-    path=ROOT/'fixtures/records.v1.tsv'
+    path=ROOT/'fixtures/records.v2.tsv'
     data=corpus()
     if args.check:
         assert path.read_text(encoding='utf-8')==data,'wire corpus stale'

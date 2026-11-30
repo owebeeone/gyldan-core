@@ -32,6 +32,24 @@ if __name__ == '__main__':
             # Runtime resources can carry platform-dependent CRLF; the repository
             # and frozen source hashes use LF on every generation host.
             data=source.read_bytes().replace(b'\r\n',b'\n')
+            if source.name == 'api.hpp':
+                # Core activation provenance permits omission but rejects null.
+                # Taut's MISSING_OK decoder accepts both and its encoder emits null.
+                text = data.decode('utf-8')
+                start = text.index('struct ActivationEntry {')
+                end = text.index('\nstruct MapActivation {', start)
+                row = text[start:end]
+                replacements = {
+                    '__b.map(4);': '__b.map(repeat_recipe.has_value() ? 4 : 3);',
+                    '__b.uint(4);\n    if (repeat_recipe.has_value()) { __b.bytes((*repeat_recipe)); } else { __b.null_(); }':
+                        'if (repeat_recipe.has_value()) { __b.uint(4); __b.bytes(*repeat_recipe); }',
+                    '__field_4.value == nullptr || __field_4.value->is_null()':
+                        '__field_4.value == nullptr',
+                }
+                for before, after in replacements.items():
+                    assert row.count(before) == 1, 'activation recipe patch context changed'
+                    row = row.replace(before, after)
+                data = (text[:start] + row + text[end:]).encode('utf-8')
             if source.name=='cbor.hpp':
                 # Clang 18/libstdc++15 needs the recursive type complete before
                 # defaulting its special members. No wire/runtime semantics change.

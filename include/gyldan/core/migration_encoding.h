@@ -352,7 +352,9 @@ inline std::string topology(std::vector<TopologyEntry> entries) {
 }
 
 inline std::string read(std::string_view kind, std::string_view canonical_payload) {
-    return detail::array({migration_encoding::quoted("gyldan.migration.read.v1"),
+    const auto domain = kind == "ordered_keys" ? "gyldan.migration.ordered_keys.v1"
+                                                : "gyldan.migration.read.v1";
+    return detail::array({migration_encoding::quoted(domain),
                           migration_encoding::quoted(kind), std::string(canonical_payload)});
 }
 

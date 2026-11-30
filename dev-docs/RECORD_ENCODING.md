@@ -1,4 +1,4 @@
-# Logical record encoding, version 1
+# Logical record encoding, version 2
 
 `schema/records.taut.py` is the single schema for logical records and commit
 bodies. `taut-proto==0.12.0` generates the C++ output under
@@ -9,7 +9,7 @@ Core's own adapters remain header-only. A program must not supply a second
 Taut foundation owner; shared runtime composition is a separate integration
 requirement for applications using other generated Taut schemas.
 
-The installed package includes the schema and `fixtures/records.v1.tsv`.
+The installed package includes the schema and `fixtures/records.v2.tsv`.
 `record_encoding_version` is a typed constant, stored beside the stream by its
 owner. It is not serialized into each record. Journal framing, checksums,
 transaction UUID framing and frame size/durability rules stay outside Core.
@@ -21,6 +21,18 @@ remove, set_store and merge. `Commits::make` captures an optional numbered
 change, its predecessor/lifecycle position, ordered per-operation decisions
 (including dropped writes), and the complete ordered creation UUID list. The
 provider supplies the final decisions; decoding never recomputes them.
+
+Set fields 5, 6 and 7 hold the keyed incarnation, authored placement and
+optional repeat recipe. A live keyed Set requires an incarnation. A rank is
+positive and fits unsigned 64 bits. Each token includes its owning handle UUID.
+Delete and unkeyed operations carry no placement metadata. Commit field 5
+holds activation sequences ordered by scope, record, definition and storage
+name. An activation includes its owner's coordinate, the scope's before
+version and the resolved binding proof. Entries are ordered by final token.
+Entry field 4 is absent for ordinary initialization and otherwise contains a
+32-byte repeat recipe. Explicit null, a duplicate field, a different type or a
+different length is invalid. The pinned generator applies the Core presence
+rule for this specific field after generation.
 
 `RecordedUnit` checks the complete unit before replay: one lifecycle record
 with unnumbered commit, or begin/merge followed by ordinary effects with a
