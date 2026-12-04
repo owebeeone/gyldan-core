@@ -58,20 +58,31 @@ namespace record_detail {
     throw base::Damaged(reason);
 }
 
+struct DecodeUsage {
+    std::uint64_t elements{};
+    std::uint64_t string_bytes{};
+    std::uint64_t depth{};
+};
+
+inline void require_budget(DecodeBudget budget, std::uint64_t used, std::uint64_t limit) {
+    if (used > limit) {
+        throw DecodeBudgetExceeded(budget, limit);
+    }
+}
+
 // Allocation-free structural pass, before the external decoder allocates a tree.
 class Preflight {
   public:
     Preflight(base::ByteView bytes, const DecodeLimits &limits) : bytes_(bytes), limits_(limits) {}
 
-    void run() {
-        if (bytes_.size() > base::NumberAccess::raw(limits_.record_bytes)) {
-            throw DecodeBudgetExceeded(DecodeBudget::record_bytes,
-                                       base::NumberAccess::raw(limits_.record_bytes));
-        }
+    DecodeUsage run() {
+        require_budget(DecodeBudget::record_bytes, bytes_.size(),
+                       base::NumberAccess::raw(limits_.record_bytes));
         item(0);
         if (offset_ != bytes_.size()) {
             damage(base::Damage::trailing_bytes);
         }
+        return usage_;
     }
 
   private:
@@ -103,9 +114,7 @@ class Preflight {
 
     void item(std::uint64_t depth) {
         const auto item_limit = NumericCodec::to_external(limits_.elements);
-        if (++elements_ > item_limit) {
-            throw DecodeBudgetExceeded(DecodeBudget::items, item_limit);
-        }
+        require_budget(DecodeBudget::items, ++usage_.elements, item_limit);
         const auto initial = byte();
         const auto major = initial >> 5U;
         const auto info = static_cast<std::uint8_t>(initial & 31U);
@@ -123,10 +132,9 @@ class Preflight {
             if (count > bytes_.size() - offset_) {
                 damage(base::Damage::cut_short);
             }
-            if (count > base::NumberAccess::raw(limits_.string_bytes)) {
-                throw DecodeBudgetExceeded(DecodeBudget::string_bytes,
-                                           base::NumberAccess::raw(limits_.string_bytes));
-            }
+            require_budget(DecodeBudget::string_bytes, count,
+                           base::NumberAccess::raw(limits_.string_bytes));
+            usage_.string_bytes = std::max(usage_.string_bytes, count);
             offset_ += static_cast<std::size_t>(count);
             return;
         }
@@ -150,7 +158,7 @@ class Preflight {
         if (count > (bytes_.size() - offset_) / per_entry) {
             damage(base::Damage::cut_short);
         }
-        if (count > (item_limit - elements_) / per_entry) {
+        if (count > (item_limit - usage_.elements) / per_entry) {
             throw DecodeBudgetExceeded(DecodeBudget::items, item_limit);
         }
         for (std::uint64_t i = 0; i < count; ++i) {
@@ -161,17 +169,17 @@ class Preflight {
         }
     }
 
-    void nest(std::uint64_t depth) const {
+    void nest(std::uint64_t depth) {
         const auto limit = std::min<std::uint64_t>(32, NumericCodec::to_external(limits_.depth));
-        if (depth >= limit) {
-            throw DecodeBudgetExceeded(DecodeBudget::depth, limit);
-        }
+        const auto nested = depth + 1;
+        require_budget(DecodeBudget::depth, nested, limit);
+        usage_.depth = std::max(usage_.depth, nested);
     }
 
     base::ByteView bytes_;
     const DecodeLimits &limits_;
     std::size_t offset_{};
-    std::uint64_t elements_{};
+    DecodeUsage usage_;
 };
 
 [[noreturn]] inline void fail(const taut::DecodeError &error) {
@@ -648,8 +656,9 @@ template <class Wire> RecordBytes bytes(const Wire &wire) {
 template <class Wire> class RecordDocument {
   public:
     static RecordDocument decode(base::ByteView bytes, const DecodeLimits &limits = {}) {
-        record_detail::Preflight(bytes, limits).run();
+        const auto usage = record_detail::Preflight(bytes, limits).run();
         auto state = std::make_shared<State>();
+        state->usage = usage;
         state->bytes.assign(bytes.begin(), bytes.end());
         const auto text = std::string_view(reinterpret_cast<const char *>(state->bytes.data()),
                                            state->bytes.size());
@@ -689,6 +698,20 @@ template <class Wire> class RecordDocument {
         return decode(record_detail::bytes(wire), limits);
     }
 
+    // Recheck an immutable document's structural budget without decoding it again.
+    void require_decode_limits(const DecodeLimits &limits = {}) const {
+        const auto &document = state();
+        using record_detail::require_budget;
+        require_budget(DecodeBudget::record_bytes, document.bytes.size(),
+                       base::NumberAccess::raw(limits.record_bytes));
+        require_budget(DecodeBudget::string_bytes, document.usage.string_bytes,
+                       base::NumberAccess::raw(limits.string_bytes));
+        require_budget(DecodeBudget::items, document.usage.elements,
+                       NumericCodec::to_external(limits.elements));
+        require_budget(DecodeBudget::depth, document.usage.depth,
+                       std::min<std::uint64_t>(32, NumericCodec::to_external(limits.depth)));
+    }
+
     const Wire &wire() const & {
         return state().wire;
     }
@@ -704,6 +727,7 @@ template <class Wire> class RecordDocument {
     struct State {
         RecordBytes bytes;
         Wire wire{};
+        record_detail::DecodeUsage usage;
     };
 
     explicit RecordDocument(std::shared_ptr<const State> state) : state_(std::move(state)) {}

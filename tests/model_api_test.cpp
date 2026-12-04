@@ -193,6 +193,9 @@ TEST(Records, TrustedFactoriesExceedDefaultRecordAndStringBudgets) {
     const auto payload = c::Value::string(std::string(17U * 1024U * 1024U, 'x'));
     const auto record = c::Records::set({id(), "large", c::Key::none()}, payload);
     ASSERT_TRUE(record.wire().set->value.text);
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
+                        [&] { record.require_decode_limits(); }),
+              c::DecodeBudget::record_bytes);
     EXPECT_EQ(record.wire().set->value.text->size(), payload.as_string().size());
     EXPECT_TRUE(*record.wire().set->value.text == payload.as_string());
     EXPECT_EQ(reason_of(&gyldan::base::Damaged::reason,
@@ -204,10 +207,14 @@ TEST(Records, TrustedFactoriesExceedDefaultRecordAndStringBudgets) {
     c::DecodeLimits wider_record;
     wider_record.record_bytes = gyldan::base::ByteCount::mebibytes(32);
     EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
+                        [&] { record.require_decode_limits(wider_record); }),
+              c::DecodeBudget::string_bytes);
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
                         [&] { (void)c::decode_record(record.encoded(), wider_record); }),
               c::DecodeBudget::string_bytes);
     wider_record.string_bytes = gyldan::base::ByteCount::mebibytes(32);
     const auto decoded = c::decode_record(record.encoded(), wider_record);
+    EXPECT_NO_THROW(decoded.require_decode_limits(wider_record));
     EXPECT_TRUE(decoded.encoded() == record.encoded());
     const auto small = c::Records::root(id(), "main");
     c::DecodeLimits tiny;
@@ -237,6 +244,10 @@ TEST(Records, TrustedCommitFactoryExceedsDefaultElementBudget) {
               c::default_decode_items);
     c::DecodeLimits wider_elements;
     wider_elements.elements = c::NumericCodec::from_external<c::ElementLimit>(1000000);
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
+                        [&] { commit.require_decode_limits(); }),
+              c::DecodeBudget::items);
+    EXPECT_NO_THROW(commit.require_decode_limits(wider_elements));
     const auto decoded = c::decode_commit(commit.encoded(), wider_elements);
     EXPECT_TRUE(decoded.encoded() == commit.encoded());
 }
