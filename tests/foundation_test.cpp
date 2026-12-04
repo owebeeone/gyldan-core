@@ -160,6 +160,28 @@ TEST(Values, TextOwnsArbitraryBytesWithoutNormalization) {
     EXPECT_NE(c::Value::string("\xc3\xa9"), c::Value::string("e\xcc\x81"));
 }
 
+TEST(Values, BytesOwnThePayloadAndKeepTheirScalarIdentity) {
+    const gyldan::base::Bytes expected{0x61, 0x00, 0xff};
+    auto input = expected;
+    const auto value = c::Value::bytes(input);
+    input.clear();
+    EXPECT_TRUE(value.is_bytes());
+    EXPECT_EQ(value.kind(), c::ValueKind::bytes);
+    EXPECT_EQ(value.type(), c::PropertyType::bytes);
+    EXPECT_EQ(c::parse_type("bytes"), value.type());
+    EXPECT_EQ(c::type_name(value.type()), "bytes");
+    EXPECT_EQ(value.as_bytes(), expected);
+    EXPECT_EQ(value, c::Value::bytes(expected));
+    EXPECT_EQ(std::hash<c::Value>{}(value), std::hash<c::Value>{}(c::Value::bytes(expected)));
+    EXPECT_NE(value, c::Value::string(std::string("a\0\xff", 3)));
+    EXPECT_NE(c::Value::bytes({}), c::Value::null());
+    EXPECT_EQ(reason_of(&c::ValueError::reason, [&] { static_cast<void>(value.as_string()); }),
+              c::ValueFault::wrong_value_kind);
+    const auto text = c::Value::string("different type");
+    EXPECT_EQ(reason_of(&c::ValueError::reason, [&] { static_cast<void>(text.as_bytes()); }),
+              c::ValueFault::wrong_value_kind);
+}
+
 TEST(Values, BigintAndReferencePayloadsAreOwned) {
     auto big = c::BigInt::parse("184467440737095516160000000000000000000");
     const auto original = big;

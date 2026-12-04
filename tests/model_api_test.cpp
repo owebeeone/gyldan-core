@@ -289,6 +289,42 @@ TEST(Records, EveryRecordFactoryAndLifecyclePosition) {
                  gyldan::base::Damaged);
 }
 
+TEST(Records, ByteStringsHaveTheirOwnCanonicalValueArm) {
+    const auto value = c::Value::bytes({0x00, 0x80, 0xff});
+    const auto document = c::Records::set({id(), "data", c::Key::none()}, value);
+    const auto decoded = c::decode_record(document.encoded());
+    ASSERT_TRUE(decoded.wire().set);
+    EXPECT_EQ(c::RecordFields::value(decoded.wire().set->value), value);
+    taut::Buf binary_wire;
+    decoded.wire().set->value.to_cbor(binary_wire);
+    EXPECT_EQ(binary_wire.encoded_bytes(), hex("a8010702f603f604f605f606f607f608430080ff"));
+
+    const auto text = c::Records::set({id(), "data", c::Key::none()}, c::Value::string("A"));
+    taut::Buf text_wire;
+    text.wire().set->value.to_cbor(text_wire);
+    EXPECT_EQ(text_wire.encoded_bytes(), hex("a7010002414103f604f605f606f607f6"));
+
+    const auto empty = c::Records::set_store("setting", c::Key::none(), c::Value::bytes({}));
+    const auto read_empty = c::decode_record(empty.encoded());
+    ASSERT_TRUE(read_empty.wire().set_store);
+    const auto &wire = read_empty.wire().set_store->value;
+    ASSERT_TRUE(wire.bytes);
+    EXPECT_TRUE(wire.bytes->empty());
+    auto missing = read_empty.wire();
+    missing.set_store->value.bytes.reset();
+    EXPECT_THROW((void)c::Record::from_wire(missing), gyldan::base::Damaged);
+}
+
+TEST(Records, ByteStringsUseTheConfiguredStringBudget) {
+    const auto value = c::Value::bytes(gyldan::base::Bytes(17, 0xff));
+    const auto document = c::Records::set({id(), "data", c::Key::none()}, value);
+    c::DecodeLimits limits;
+    limits.string_bytes = gyldan::base::ByteCount::bytes(16);
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
+                        [&] { (void)c::decode_record(document.encoded(), limits); }),
+              c::DecodeBudget::string_bytes);
+}
+
 TEST(Records, MalformedBytesHaveNamedDamageAndStrictCanonicalForm) {
     const auto document = c::Records::root(id(), "main");
     auto bytes = c::encode(document);

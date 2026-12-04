@@ -2,6 +2,8 @@
 #pragma once
 #include <cmath>
 #include <compare>
+#include <optional>
+#include <string_view>
 #include "gyldan/core/key.h"
 #include "gyldan/core/value.h"
 #include "gyldan/query/value.h"
@@ -22,7 +24,8 @@ template <class Traits = FoundationTraits> struct BasicQueryBinding {
     }
 
     static bool ordered(const value_type &value) {
-        return !is_nan(value) && (number(value) || value.is_string() || value.is_boolean());
+        return !is_nan(value) &&
+               (number(value) || value.is_string() || value.is_boolean() || value.is_bytes());
     }
 
     static bool same_order_class(const value_type &a, const value_type &b) noexcept {
@@ -76,6 +79,9 @@ template <class Traits = FoundationTraits> struct BasicQueryBinding {
         case ValueKind::text: {
             return a.as_string().compare(b.as_string()) <=> 0;
         }
+        case ValueKind::bytes: {
+            return a.as_bytes() <=> b.as_bytes();
+        }
         case ValueKind::null: {
             return std::partial_ordering::equivalent;
         }
@@ -89,6 +95,20 @@ template <class Traits = FoundationTraits> struct BasicQueryBinding {
         }
         }
         return std::partial_ordering::unordered;
+    }
+
+    static std::optional<std::string_view> substring_view(const value_type &value) {
+        if (value.is_string()) {
+            return std::string_view(value.as_string());
+        }
+        if (value.is_bytes()) {
+            const auto &bytes = value.as_bytes();
+            if (bytes.empty()) {
+                return std::string_view{};
+            }
+            return std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        }
+        return std::nullopt;
     }
 
   private:

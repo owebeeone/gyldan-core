@@ -30,6 +30,9 @@ TEST(MigrationEncoding, PreservesTaggedValuesAndCanonicalEscapes) {
     EXPECT_EQ(encoding::key(c::Key::real(-0.0)), "[\"float\",\"0000000000000000\"]");
     EXPECT_EQ(encoding::value(c::Value::real(-0.0)), "[\"real\",\"8000000000000000\"]");
     EXPECT_EQ(encoding::key(c::Key::text("1")), "[\"text\",\"1\"]");
+    EXPECT_EQ(encoding::value(c::Value::bytes({0x00, 0x7f, 0x80, 0xff})),
+              "[\"bytes\",\"007f80ff\"]");
+    EXPECT_EQ(encoding::value(c::Value::bytes({})), "[\"bytes\",\"\"]");
     EXPECT_THROW(encoding::quoted("\xed\xa0\x80"), c::ValueError);
     EXPECT_THROW(encoding::quoted("\xc0\xaf"), c::ValueError);
     EXPECT_THROW(encoding::quoted("\xf4\x90\x80\x80"), c::ValueError);

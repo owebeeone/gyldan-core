@@ -51,6 +51,15 @@ template <class Traits = FoundationTraits> struct ValueHash {
             }
             break;
         }
+        case ValueKind::bytes: {
+            const auto &bytes = value.as_bytes();
+            const auto view = bytes.empty()
+                                  ? std::string_view{}
+                                  : std::string_view(reinterpret_cast<const char *>(bytes.data()),
+                                                     bytes.size());
+            payload = std::hash<std::string_view>{}(view);
+            break;
+        }
         }
         return detail::combine_hash(static_cast<std::size_t>(value.kind()), payload);
     }

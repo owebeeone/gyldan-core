@@ -48,6 +48,9 @@ template <class Call> decltype(auto) with_query_errors(Call &&call) {
         case query::QueryFault::mixed_bounds: {
             throw ValueError(ValueFault::mixed_condition_bounds);
         }
+        case query::QueryFault::invalid_substring_operand: {
+            throw ValueError(ValueFault::wrong_value_kind);
+        }
         case query::QueryFault::not_leaf: {
             throw StateError(StateFault::condition_not_leaf);
         }
@@ -107,6 +110,10 @@ template <class Traits = FoundationTraits> struct BasicConditions {
 
     static test_type exists() {
         return test_type::exists();
+    }
+
+    static test_type substring(value_type value) {
+        return with_query_errors([&] { return test_type::substring(std::move(value)); });
     }
 
     static condition_type leaf(std::string property, test_type test) {

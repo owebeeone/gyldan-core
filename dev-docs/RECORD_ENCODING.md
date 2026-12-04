@@ -1,4 +1,4 @@
-# Logical record encoding, version 2
+# Logical record encoding
 
 `schema/records.taut.py` is the single schema for logical records and commit
 bodies. `taut-proto==0.12.0` generates the C++ output under
@@ -9,10 +9,11 @@ Core's own adapters remain header-only. A program must not supply a second
 Taut foundation owner; shared runtime composition is a separate integration
 requirement for applications using other generated Taut schemas.
 
-The installed package includes the schema and `fixtures/records.v2.tsv`.
-`record_encoding_version` is a typed constant, stored beside the stream by its
-owner. It is not serialized into each record. Journal framing, checksums,
-transaction UUID framing and frame size/durability rules stay outside Core.
+The installed package includes the schema and `fixtures/records.v2.tsv`, the
+earlier compatibility vectors. `record_encoding_version` is a typed constant
+with current value 3. The journal stores this version in its kind header.
+Journal framing, checksums, transaction UUID framing and frame size and
+durability rules stay outside Core.
 
 ## Logical representation
 
@@ -49,6 +50,13 @@ reject NaN and use canonical positive zero. Integer keys use one magnitude form
 regardless of whether the runtime value fits int64. Model integer values remain
 separate int64 and bigint arms. A null reference is the reference arm with no
 UUID target; explicit null has its own arm.
+
+Version 3 assigns value kind 7 to byte strings and stores the bytes in
+`ModelValue` field 8 as a CBOR byte string. The field is required for this kind,
+including an empty byte string, and absent for all earlier value kinds. Earlier
+values keep their seven-field representation. The pinned generator enforces
+omission and rejects explicit null for field 8. The catalog upgrader recognizes
+both earlier logical encodings and writes record encoding 3.
 
 Bigint payloads contain a sign and canonical most-significant-first magnitude:
 zero is empty/nonnegative, leading padding and negative zero are refused.
@@ -120,10 +128,12 @@ local output paths are ignored and excluded from installation. The manifest
 consistency check runs with standard-library Python in CTest; rebuilding with
 Taut is not required by consumers or remote test machines.
 
-The 23-vector corpus is generated independently through Taut's Python schema
-codec. It covers all record kinds, every value/key kind, null references, raw
-bytes, NaN payloads and unsigned 64-bit counter limits. C++ decodes/re-encodes
-those vectors; separate tests exercise Core factories, ownership after input
+The version 2 corpus is generated independently through Taut's Python schema
+codec. It covers every value and key kind available in that version, all record
+kinds, null references, text containing arbitrary bytes, NaN payloads and
+unsigned 64-bit counter limits. The C++ tests verify those earlier bytes and
+check the new byte-string encoding against a fixed CBOR vector. Other tests
+exercise Core factories, ownership after input
 mutation, every truncation point, invalid choices, size/depth/element limits,
 unit replay decisions and seeded byte mutations. Taut's MIT license is retained
 in `third-party/TAUT_LICENSE`.

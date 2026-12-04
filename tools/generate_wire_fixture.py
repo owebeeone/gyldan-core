@@ -7,6 +7,18 @@ from taut.wire import cbor
 from taut.wire.codec import encode
 ROOT = Path(__file__).resolve().parents[1]
 
+def encode_version_2_record(schema, value):
+    wire = encode(schema, "Record", value)
+    fields = {"set": (7, 4), "set_store": (9, 3)}.get(value["kind"])
+    if fields is None:
+        return wire
+    outer, inner = fields
+    decoded = cbor.loads(wire)
+    # Preserve the old canonical shape independently of Taut's optional null.
+    field = decoded[outer][inner].pop(8, None)
+    assert field is None
+    return cbor.dumps(decoded)
+
 def corpus():
     schema = load_schema(ROOT/'schema/records.taut.py')
     uid = bytes(range(16))
@@ -38,7 +50,7 @@ def corpus():
         authored = dict(placement=dict(rank=i+7, origin=child), repeat_recipe=recipe) if i == 4 else {}
         cases.append((f'key_{i}',dict(kind='set',set=dict(instance=child,property=b'p',key=key,value=values[0],
                                                         incarnation=incarnation, **authored))))
-    lines = [f'{name}\tRecord\t{encode(schema,"Record",value).hex()}' for name,value in cases]
+    lines = [f'{name}\tRecord\t{encode_version_2_record(schema, value).hex()}' for name,value in cases]
     for name, value in [('numbered',dict(change=2**64-1,after_change=2**64-2,
          decisions=[dict(operation=1,effective=True),dict(operation=2,effective=False)],
          creations=[child],map_activations=[])),
