@@ -19,7 +19,7 @@ namespace gyldan::core {
 using RecordBytes = base::Bytes;
 struct RecordEncodingTag;
 using RecordEncodingVersion = Ordinal<RecordEncodingTag>;
-inline constexpr auto record_encoding_version = RecordEncodingVersion::first().next();
+inline constexpr auto record_encoding_version = RecordEncodingVersion::first().next().next();
 struct ElementLimitTag;
 struct DepthLimitTag;
 using ElementLimit = Ordinal<ElementLimitTag>;
@@ -260,7 +260,8 @@ inline Value value(const taut::ModelValue &v) {
     const auto arms =
         static_cast<unsigned>(v.text.has_value()) + static_cast<unsigned>(v.integer.has_value()) +
         static_cast<unsigned>(v.real.has_value()) + static_cast<unsigned>(v.bigint.has_value()) +
-        static_cast<unsigned>(v.boolean.has_value()) + static_cast<unsigned>(v.target.has_value());
+        static_cast<unsigned>(v.boolean.has_value()) + static_cast<unsigned>(v.target.has_value()) +
+        static_cast<unsigned>(v.bytes.has_value());
     const bool empty_arm =
         v.kind == taut::ValueKind::NullValue || (v.kind == taut::ValueKind::Reference && !v.target);
     if (arms != (empty_arm ? 0U : 1U)) {
@@ -305,6 +306,13 @@ inline Value value(const taut::ModelValue &v) {
     }
     case taut::ValueKind::Reference: {
         return v.target ? Value::reference(uuid(*v.target)) : Value::null_reference();
+    }
+    case taut::ValueKind::Bytes: {
+        if (v.bytes) {
+            const auto bytes = base::view_of(*v.bytes);
+            return Value::bytes(base::Bytes(bytes.begin(), bytes.end()));
+        }
+        break;
     }
     }
     damage(base::Damage::missing);

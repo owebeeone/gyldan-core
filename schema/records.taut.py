@@ -1,6 +1,6 @@
 """Core logical records. Fixed choice/field IDs; no journal framing."""
 from taut.ir.dsl import BIGINT, BOOL, BYTES, INT, MISSING_OK, Case, Enum, F, List, Msg, OneOf, Ref, schema
-ValueKind = Enum('ValueKind', text=0, integer=1, real=2, bigint=3, boolean=4, null_value=5, reference=6)
+ValueKind = Enum('ValueKind', text=0, integer=1, real=2, bigint=3, boolean=4, null_value=5, reference=6, bytes=7)
 KeyKind = Enum('KeyKind', none=0, boolean=1, integer=2, real=3, text=4)
 RecordKind = Enum('RecordKind', root=0, child=1, close=2, begin=3, create=4, set=5, remove=6, set_store=7, merge=8)
 SCHEMA = schema(ValueKind, KeyKind, RecordKind,
@@ -9,7 +9,8 @@ SCHEMA = schema(ValueKind, KeyKind, RecordKind,
     ModelValue=Msg(kind=F(1,OneOf(ValueKind)), text=F(2,BYTES,Case(kind=ValueKind.text)),
         integer=F(3,INT,Case(kind=ValueKind.integer)), real=F(4,BYTES,Case(kind=ValueKind.real)),
         bigint=F(5,Ref('BigInteger'),Case(kind=ValueKind.bigint)),
-        boolean=F(6,BOOL,Case(kind=ValueKind.boolean)), target=F(7,BYTES,Case(kind=ValueKind.reference),optional=True)),
+        boolean=F(6,BOOL,Case(kind=ValueKind.boolean)), target=F(7,BYTES,Case(kind=ValueKind.reference),optional=True),
+        bytes=F(8,BYTES,optional=MISSING_OK)),
     ModelKey=Msg(kind=F(1,OneOf(KeyKind)), boolean=F(2,BOOL,Case(kind=KeyKind.boolean)),
         integer=F(3,Ref('BigInteger'),Case(kind=KeyKind.integer)), real=F(4,BYTES,Case(kind=KeyKind.real)),
         text=F(5,BYTES,Case(kind=KeyKind.text))),

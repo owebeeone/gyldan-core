@@ -49,6 +49,21 @@ if __name__ == '__main__':
                 for before, after in replacements.items():
                     assert row.count(before) == 1, 'activation recipe patch context changed'
                     row = row.replace(before, after)
+                text = text[:start] + row + text[end:]
+                # Keep the canonical seven-field encoding for existing kinds.
+                start = text.index('struct ModelValue {')
+                end = text.index('\nstruct ModelKey {', start)
+                row = text[start:end]
+                replacements = {
+                    '__b.map(8);': '__b.map(bytes.has_value() ? 8 : 7);',
+                    '__b.uint(8);\n    if (bytes.has_value()) { __b.bytes((*bytes)); } else { __b.null_(); }':
+                        'if (bytes.has_value()) { __b.uint(8); __b.bytes(*bytes); }',
+                    '__field_8.value == nullptr || __field_8.value->is_null()':
+                        '__field_8.value == nullptr',
+                }
+                for before, after in replacements.items():
+                    assert row.count(before) == 1, 'model bytes patch context changed'
+                    row = row.replace(before, after)
                 data = (text[:start] + row + text[end:]).encode('utf-8')
             if source.name=='cbor.hpp':
                 # Clang 18/libstdc++15 needs the recursive type complete before

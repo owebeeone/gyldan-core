@@ -134,6 +134,14 @@ class Arena {
             }
             break;
         }
+        case ValueKind::bytes: {
+            const auto &bytes = value.as_bytes();
+            out.bytes = bytes.empty()
+                            ? std::string_view{}
+                            : std::string_view(reinterpret_cast<const char *>(bytes.data()),
+                                               bytes.size());
+            break;
+        }
         }
         return out;
     }

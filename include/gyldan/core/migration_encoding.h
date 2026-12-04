@@ -17,6 +17,16 @@ namespace gyldan::core::migration_encoding {
 namespace detail {
 inline constexpr std::string_view hex_digits = "0123456789abcdef";
 
+inline std::string hex_bytes(base::ByteView bytes) {
+    std::string result;
+    result.reserve(bytes.size() * 2);
+    for (const auto byte : bytes) {
+        result += hex_digits[byte >> 4];
+        result += hex_digits[byte & 0xfU];
+    }
+    return result;
+}
+
 inline void require_utf8(std::string_view input) {
     for (std::size_t index = 0; index < input.size();) {
         const auto lead = static_cast<unsigned char>(input[index]);
@@ -157,13 +167,7 @@ inline MigrationDigest digest(std::string_view bytes) {
 }
 
 inline std::string hex(const MigrationDigest &digest) {
-    std::string result;
-    result.reserve(digest.size() * 2);
-    for (const auto byte : digest) {
-        result += detail::hex_digits[byte >> 4];
-        result += detail::hex_digits[byte & 0xfU];
-    }
-    return result;
+    return detail::hex_bytes(digest);
 }
 
 inline std::string key(const Key &item) {
@@ -210,6 +214,9 @@ inline std::string value(const Value &item) {
         return array({migration_encoding::quoted("reference"),
                       item.as_reference() ? migration_encoding::quoted(item.as_reference()->text())
                                           : "null"});
+    case ValueKind::bytes:
+        return array({migration_encoding::quoted("bytes"),
+                      migration_encoding::quoted(detail::hex_bytes(item.as_bytes()))});
     }
     throw ValueError(ValueFault::invalid_migration);
 }
