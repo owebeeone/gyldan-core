@@ -426,9 +426,10 @@ template <class Traits> class Evaluation {
         return values_.emplace(std::move(key), std::move(found)).first->second;
     }
 
-    // The last change to `identity` in each layer of the view, in the view's
-    // layer order. Any write to the record moves it, so the record is read as
-    // a whole. A `ref` delivery carries the identity only.
+    // The last local change to `identity` at each distinct captured subview,
+    // in precedence order, with repeated actual coordinates delivered once.
+    // Any write to the record moves it, so the record is read as a whole.
+    // A `ref` delivery carries the identity only.
     std::vector<LayerChange> changes(const Uuid &identity, Detail detail) {
         std::vector<LayerChange> found;
         if (detail == Detail::ref) {
@@ -436,23 +437,41 @@ template <class Traits> class Evaluation {
         }
         frames_.back().whole.insert(identity);
         const auto view = handle_.version();
-        const auto &layers = view.layers();
-        std::map<Uuid, ChangeNumber> last;
-        auto cursor = handle_.instance_history(identity);
-        // The cursor starts at the newest entry; stop once every layer is seen.
-        for (auto entry = cursor.current(); entry;) {
-            auto [at, inserted] = last.emplace(entry->source.handle, entry->source.change);
-            if (!inserted && entry->source.change > at->second) {
-                at->second = entry->source.change;
+        const auto &nodes = view.graph().nodes;
+        std::vector<bool> visited(nodes.size());
+        std::vector<std::pair<std::size_t, std::size_t>> stack;
+        std::vector<Uuid> path;
+        std::set<std::pair<Uuid, ChangeNumber>> coordinates;
+        const auto visit = [&](std::size_t index) {
+            visited[index] = true;
+            stack.emplace_back(index, 0);
+            try {
+                auto cursor = handle_.instance_history(identity, path);
+                if (const auto entry = cursor.current(); entry &&
+                    coordinates.emplace(entry->source.handle, entry->source.change).second) {
+                    found.push_back(entry->source);
+                }
+            } catch (const KeyError &error) {
+                if (error.reason() != KeyFault::unknown_instance) {
+                    throw;
+                }
             }
-            if (last.size() == layers.size() || !cursor.previous()) {
-                break;
-            }
-            entry = cursor.current();
-        }
-        for (const auto &layer : layers) {
-            if (const auto at = last.find(layer.handle); at != last.end()) {
-                found.push_back({layer.handle, at->second});
+        };
+        visit(nodes.size() - 1);
+        while (!stack.empty()) {
+            auto &[index, next] = stack.back();
+            const auto &links = nodes[index].links;
+            if (next == links.size()) {
+                stack.pop_back();
+                if (!path.empty()) {
+                    path.pop_back();
+                }
+            } else {
+                const auto target = static_cast<std::size_t>(links[next++].target);
+                if (!visited[target]) {
+                    path.push_back(view.layer(target).handle);
+                    visit(target);
+                }
             }
         }
         return found;

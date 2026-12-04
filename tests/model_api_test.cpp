@@ -245,6 +245,87 @@ TEST(Graph, ChangesBetweenTracksOccurrencesAndRefusesTopologyChanges) {
     EXPECT_TRUE(provider->queried.empty());
 }
 
+TEST(Graph, RecordChangesPreserveDistinctBranchCutoffsAndLocalWrites) {
+    class Guard final : public c::ViewGuard {
+        void check() const override {}
+    };
+    class Snapshot final : public c::HistorySnapshotProvider {
+        c::Uuid instance_uuid() const override { return id(); }
+        c::Uuid concept_uuid() const override { return id(); }
+        std::optional<c::Value> try_get(std::string_view, const c::Key &) const override { return {}; }
+        std::vector<c::Key> keys(std::string_view) const override { return {}; }
+        c::PropertyReading reading(std::string_view) const override {
+            throw std::logic_error("unused history snapshot");
+        }
+    };
+    class Cursor final : public c::HistoryCursorProvider {
+      public:
+        explicit Cursor(std::optional<c::HistoryEntry> entry) : entry_(std::move(entry)) {}
+        std::optional<c::HistoryEntry> current() const override { return entry_; }
+        bool previous() override { return false; }
+        bool next() override { return false; }
+
+      private:
+        std::optional<c::HistoryEntry> entry_;
+    };
+    class BranchProvider final : public core_fixture::StubHandle {
+      public:
+        BranchProvider(Version capture, Uuid root, Uuid branch, Uuid empty)
+            : view(std::move(capture)), root_(root), branch_(branch), empty_(empty) {}
+        Version view;
+        mutable std::vector<std::vector<Uuid>> queried;
+
+        Version version() const override { return view; }
+        c::HistoryCursor instance_history(const Uuid &, const std::vector<Uuid> &path) const override {
+            queried.push_back(path);
+            const auto local = view.ancestor(path).layers().front();
+            if (local.handle == empty_) {
+                throw c::KeyError(c::KeyFault::unknown_instance);
+            }
+            std::optional<c::HistoryEntry> entry;
+            const auto guard = std::make_shared<Guard>();
+            if (local.handle == root_ || local.handle == branch_) {
+                entry.emplace(local, c::HistorySnapshot(std::make_shared<Snapshot>(), guard));
+            }
+            return c::HistoryCursor(std::make_unique<Cursor>(std::move(entry)), guard);
+        }
+
+      private:
+        Uuid root_, branch_, empty_;
+    };
+    const auto q = c::Uuid::parse("00000000-0000-0000-0000-000000000002");
+    const auto p = c::Uuid::parse("00000000-0000-0000-0000-000000000003");
+    const auto child = c::Uuid::parse("00000000-0000-0000-0000-000000000004");
+    const auto coordinate = [](c::Uuid handle, std::uint64_t number) {
+        return c::LayerChange{handle, c::ChangeNumberCodec::from_external(number)};
+    };
+    const auto newer = c::Version::compose(coordinate(id(), 3));
+    const auto older = c::Version::compose(coordinate(id(), 2));
+    const auto frozen = c::Version::compose(coordinate(q, 1), {{c::HandleMode::cow, older}});
+    const auto shared = c::Version::compose(coordinate(p, 0), {{c::HandleMode::overlay, newer}});
+    const auto view = c::Version::compose(coordinate(child, 0),
+        {{c::HandleMode::overlay, newer}, {c::HandleMode::overlay, frozen},
+         {c::HandleMode::overlay, shared}});
+    const auto provider = std::make_shared<BranchProvider>(view, id(), q, p);
+    const c::graph::Parameters parameters;
+    c::graph::detail::Evaluation<c::ModelTraits> evaluation(c::Handle(provider), nullptr, parameters);
+    EXPECT_TRUE(evaluation.changes(id(), c::graph::Detail::ref).empty());
+    EXPECT_TRUE(provider->queried.empty());
+    EXPECT_EQ(evaluation.changes(id(), c::graph::Detail::full),
+              (std::vector<c::LayerChange>{coordinate(id(), 3), coordinate(q, 1), coordinate(id(), 2)}));
+    EXPECT_EQ(provider->queried,
+              (std::vector<std::vector<c::Uuid>>{{}, {id()}, {q}, {q, id()}, {p}}));
+    // Distinct subviews of Q can have the same own latest write. Retain it
+    // once while keeping both different root changes in their encounter order.
+    const auto old_live_q = c::Version::compose(coordinate(q, 1), {{c::HandleMode::overlay, older}});
+    const auto live_q = c::Version::compose(coordinate(q, 1), {{c::HandleMode::overlay, newer}});
+    provider->view = c::Version::compose(coordinate(child, 0),
+        {{c::HandleMode::overlay, old_live_q}, {c::HandleMode::overlay,
+            c::Version::compose(coordinate(p, 0), {{c::HandleMode::overlay, live_q}})}});
+    EXPECT_EQ(evaluation.changes(id(), c::graph::Detail::full),
+              (std::vector<c::LayerChange>{coordinate(q, 1), coordinate(id(), 2), coordinate(id(), 3)}));
+}
+
 TEST(Records, OwningFactoriesPreserveEveryValueAndKeyAndSurviveMoves) {
     const std::array values{c::Value::string(std::string("a\0\xff", 3)),
                             c::Value::integer(c::NumericCodec::integer(-4)),
