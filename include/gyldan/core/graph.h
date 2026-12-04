@@ -199,8 +199,9 @@ struct Advance {
 };
 
 // The slots written and the instances created between two versions of one
-// handle, across every layer visible in `to`. `complete` is false when `to` is
-// not at or after `from` in every layer; nothing can then be reused.
+// handle, across every occurrence visible in `to`. `complete` is false when
+// the DAG shape changes or an occurrence moves backwards; nothing can then
+// be reused based on local writes alone.
 struct Changes {
     std::set<std::pair<Uuid, std::string>> slots;
     std::set<Uuid> created;
@@ -211,35 +212,42 @@ struct Changes {
 template <class Traits>
 Changes changes_between(const BasicHandle<Traits> &handle, const Version &from, const Version &to) {
     Changes changes;
-    std::map<Uuid, std::uint64_t> start;
-    for (const auto &layer : from.layers()) {
-        start.emplace(layer.handle, NumericCodec::to_external(layer.change));
+    const auto &before = from.graph().nodes;
+    const auto &after = to.graph().nodes;
+    if (before.size() != after.size()) {
+        changes.complete = false;
+        return changes;
     }
-    std::set<Uuid> present;
-    for (const auto &layer : to.layers()) {
-        present.insert(layer.handle);
-        const auto last = NumericCodec::to_external(layer.change);
-        const auto known = start.find(layer.handle);
-        if (known != start.end()) {
-            if (known->second > last) {
-                changes.complete = false;
-                return changes;
-            }
-            if (known->second == last) {
-                continue;
-            }
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        if (before[i].handle != after[i].handle || from.layer(i).change > to.layer(i).change ||
+            !std::ranges::equal(before[i].links, after[i].links, [](const auto &a, const auto &b) {
+                return a.mode == b.mode && a.target == b.target;
+            })) {
+            changes.complete = false;
+            return changes;
         }
-        for (std::uint64_t number = known == start.end() ? 0 : known->second + 1;; ++number) {
+    }
+    std::set<std::pair<Uuid, std::uint64_t>> visited;
+    for (std::size_t i = 0; i < after.size(); ++i) {
+        const auto layer = to.layer(i);
+        const auto first = NumericCodec::to_external(from.layer(i).change);
+        const auto last = NumericCodec::to_external(layer.change);
+        if (first == last) {
+            continue;
+        }
+        for (std::uint64_t number = first + 1;; ++number) {
             const LayerChange change{layer.handle,
                                      NumericCodec::from_external<ChangeNumber>(number)};
             try {
-                for (const auto &slot : handle.changed_properties(change)) {
-                    changes.slots.emplace(slot.instance, slot.property);
-                    changes.migration_schema_changed =
-                        changes.migration_schema_changed || slot.property == "migration_head";
-                }
-                for (const auto &instance : handle.created_instances(change)) {
-                    changes.created.insert(instance);
+                if (visited.emplace(layer.handle, number).second) {
+                    for (const auto &slot : handle.changed_properties(change)) {
+                        changes.slots.emplace(slot.instance, slot.property);
+                        changes.migration_schema_changed =
+                            changes.migration_schema_changed || slot.property == "migration_head";
+                    }
+                    for (const auto &instance : handle.created_instances(change)) {
+                        changes.created.insert(instance);
+                    }
                 }
             } catch (const KeyError &error) {
                 if (error.reason() != KeyFault::unknown_change) {
@@ -249,11 +257,6 @@ Changes changes_between(const BasicHandle<Traits> &handle, const Version &from, 
             if (number == last) {
                 break;
             }
-        }
-    }
-    for (const auto &layer : from.layers()) {
-        if (!present.contains(layer.handle)) {
-            changes.complete = false;
         }
     }
     return changes;

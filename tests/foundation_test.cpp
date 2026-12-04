@@ -51,6 +51,16 @@ static_assert(!Comparable<c::IntegerValue, c::ListPosition>);
 static_assert(!Comparable<c::ChangeNumber, c::OperationNumber>);
 static_assert(!std::is_default_constructible_v<c::Value>);
 
+template <class T>
+concept GraphAccessible = requires(T &&version) { std::forward<T>(version).graph(); };
+static_assert(GraphAccessible<c::Version &>);
+static_assert(GraphAccessible<const c::Version &>);
+static_assert(!GraphAccessible<c::Version>);
+static_assert(!GraphAccessible<const c::Version>);
+static_assert(std::is_same_v<decltype(std::declval<c::Version>().bytes()), gyldan::base::Bytes>);
+static_assert(std::is_same_v<decltype(std::declval<c::Version>().layers()), std::vector<c::LayerChange>>);
+static_assert(std::is_same_v<decltype(std::declval<c::AmbiguousBranch>().candidates()), std::vector<c::Branch>>);
+
 // Substitute the bigint collaborator. Its copy hook also detects hidden comparison copies.
 class ObservedBigInt {
   public:

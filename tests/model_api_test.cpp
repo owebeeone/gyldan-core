@@ -34,6 +34,14 @@ c::RecordBytes hex(const std::string &text) {
     return result;
 }
 
+template <class T> concept HasBorrowedGraph = requires(T &&owner) {
+    std::forward<T>(owner).graph();
+};
+static_assert(HasBorrowedGraph<const c::Version &>);
+static_assert(!HasBorrowedGraph<c::Version>);
+static_assert(std::is_same_v<decltype(version().bytes()), c::RecordBytes>);
+static_assert(std::is_same_v<decltype(version().layers()), std::vector<c::LayerChange>>);
+
 TEST(Identities, PortableCaptureGraphCorpus) {
     std::ifstream input(capture_fixture_path);
     ASSERT_TRUE(input.good());
@@ -200,6 +208,43 @@ TEST(Graph, ChangesBetweenStopsAtMaximumChangeNumber) {
     EXPECT_TRUE(unchanged.created.empty());
 }
 
+TEST(Graph, ChangesBetweenTracksOccurrencesAndRefusesTopologyChanges) {
+    class RecordingProvider final : public core_fixture::StubHandle {
+      public:
+        mutable std::vector<LayerChange> queried;
+
+        std::vector<PropertyRef> changed_properties(const LayerChange &change) const override {
+            queried.push_back(change);
+            return {};
+        }
+
+        std::vector<Uuid> created_instances(const LayerChange &) const override { return {}; }
+    };
+    const auto left_id = c::Uuid::parse("00000000-0000-0000-0000-000000000002");
+    const auto right_id = c::Uuid::parse("00000000-0000-0000-0000-000000000003");
+    const auto child_id = c::Uuid::parse("00000000-0000-0000-0000-000000000004");
+    const auto capture = [&](std::uint64_t earlier) {
+        const auto old_root = c::Version::compose({id(), c::ChangeNumberCodec::from_external(earlier)});
+        const auto new_root = c::Version::compose({id(), c::ChangeNumberCodec::from_external(5)});
+        const auto left = c::Version::compose({left_id, c::ChangeNumber::first()},
+                                             {{c::HandleMode::overlay, old_root}});
+        const auto right = c::Version::compose({right_id, c::ChangeNumber::first()},
+                                              {{c::HandleMode::cow, new_root}});
+        return c::Version::compose({child_id, c::ChangeNumber::first()},
+                                  {{c::HandleMode::overlay, left}, {c::HandleMode::overlay, right}});
+    };
+    const auto provider = std::make_shared<RecordingProvider>();
+    const c::Handle handle(provider);
+    const auto before = capture(2), after = capture(3);
+    EXPECT_TRUE(c::graph::changes_between(handle, before, after).complete);
+    EXPECT_EQ(provider->queried,
+              (std::vector<c::LayerChange>{{id(), c::ChangeNumberCodec::from_external(3)}}));
+    provider->queried.clear();
+    EXPECT_FALSE(c::graph::changes_between(handle, after, capture(5)).complete);
+    EXPECT_FALSE(c::graph::changes_between(handle, after, before).complete);
+    EXPECT_TRUE(provider->queried.empty());
+}
+
 TEST(Records, OwningFactoriesPreserveEveryValueAndKeyAndSurviveMoves) {
     const std::array values{c::Value::string(std::string("a\0\xff", 3)),
                             c::Value::integer(c::NumericCodec::integer(-4)),
@@ -300,6 +345,7 @@ TEST(Records, TrustedCommitFactoryExceedsDefaultElementBudget) {
 }
 
 TEST(Records, EveryRecordFactoryAndLifecyclePosition) {
+    EXPECT_EQ(c::NumericCodec::to_external(c::record_encoding_version), 4U);
     const auto child = c::builtins::property_id;
     const auto child_version = c::Version::compose({child, c::ChangeNumber::first()},
         {{c::HandleMode::cow, version()}});

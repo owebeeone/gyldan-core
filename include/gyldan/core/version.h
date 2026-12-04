@@ -33,9 +33,11 @@ class AmbiguousBranch : public KeyError {
     explicit AmbiguousBranch(std::vector<Branch> candidates)
         : KeyError(KeyFault::ambiguous_branch), candidates_(std::move(candidates)) {}
 
-    const auto &candidates() const noexcept {
+    const auto &candidates() const & noexcept {
         return candidates_;
     }
+
+    std::vector<Branch> candidates() const && { return candidates_; }
 
   private:
     std::vector<Branch> candidates_;
@@ -150,17 +152,24 @@ class Version {
         return Version(decode({bytes.begin(), bytes.end()}));
     }
 
-    const taut::CaptureGraph &graph() const noexcept {
+    // Graph records borrow State::bytes, so the Version must outlive them.
+    const taut::CaptureGraph &graph() const & noexcept {
         return state_->graph;
     }
 
-    const base::Bytes &bytes() const noexcept {
+    const taut::CaptureGraph &graph() const && = delete;
+
+    const base::Bytes &bytes() const & noexcept {
         return state_->bytes;
     }
 
-    const std::vector<LayerChange> &layers() const noexcept {
+    base::Bytes bytes() const && { return state_->bytes; }
+
+    const std::vector<LayerChange> &layers() const & noexcept {
         return state_->precedence;
     }
+
+    std::vector<LayerChange> layers() const && { return state_->precedence; }
 
     LayerChange layer(size_t index) const {
         return state_->coordinates.at(index);
