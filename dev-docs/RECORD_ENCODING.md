@@ -9,9 +9,9 @@ Core's own adapters remain header-only. A program must not supply a second
 Taut foundation owner; shared runtime composition is a separate integration
 requirement for applications using other generated Taut schemas.
 
-The installed package includes the schema and `fixtures/records.v2.tsv`, the
-earlier compatibility vectors. `record_encoding_version` is a typed constant
-with current value 3. The journal stores this version in its kind header.
+The installed package includes the schema and the records-4 fixture
+vectors in `fixtures/records.v4.tsv`. The typed constant
+`record_encoding_version` has value 4. The journal stores this version in its kind header.
 Journal framing, checksums, transaction UUID framing and frame size and
 durability rules stay outside Core.
 
@@ -55,8 +55,7 @@ Version 3 assigns value kind 7 to byte strings and stores the bytes in
 `ModelValue` field 8 as a CBOR byte string. The field is required for this kind,
 including an empty byte string, and absent for all earlier value kinds. Earlier
 values keep their seven-field representation. The pinned generator enforces
-omission and rejects explicit null for field 8. The catalog upgrader recognizes
-both earlier logical encodings and writes record encoding 3.
+omission and rejects explicit null for field 8. The catalog upgrader reads records 1 through 3 and writes records 4.
 
 Bigint payloads contain a sign and canonical most-significant-first magnitude:
 zero is empty/nonnegative, leading padding and negative zero are refused.
@@ -66,13 +65,20 @@ domain is representable despite Taut's ordinary INT being signed int64. Core
 refuses negative or oversized counters. These are schema-defined CBOR fields,
 not a parallel fixed-width record format.
 
-Versions are complete ordered layer UUID/change pairs. Decoding checks
-nonempty/unrepeated chains and local record identity agreement. Root ancestry
-is empty; child ancestry has exactly one parent, matching the first parent
-Version layer and excluding its own UUID. Multi-parent input is refused,
-never truncated. Existence, same-database topology, published ancestry and
-causal compatibility require the replay provider's state and are not inferred
-from one record's bytes.
+Records 4 represents a Version as a captured directed acyclic graph.
+Each node records a handle UUID, its local change and ordered links to
+earlier nodes. Each link records its mode. The receiver is the final node
+of the canonical depth-first postorder. Two captures of one handle can
+appear at different cutoffs or with different captured ancestry.
+
+Decoding checks link direction and modes, unique direct parent IDs,
+canonical order, reachable nodes, and local record identity. A child
+record carries its distinct direct links in order, including each link's
+mode and creation capture. The first link identifies the owner. The
+provider checks existence, recorded topology, historical cutoffs and
+causal compatibility against database state. Records 3 used an ordered
+single-parent chain and requires journal conversion before normal open
+under records 4.
 
 ## Ownership and hostile input
 
