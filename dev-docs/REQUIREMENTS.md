@@ -603,6 +603,12 @@ either.
   versions and observed dependencies to the issuing runtime and handle.
   A scan reports explicit completion and eligibility. A cancelled or blocking
   scan cannot authorize publication.
+  Python migration proposals default to `require_repair`, which blocks
+  publication when an affected stored value fails the proposed validator.
+  The deprecated `retain_existing` policy requires an explicit selection and
+  can retain unchanged invalid values under the existing retention rules.
+  New assignments must pass validation and required conversions must succeed
+  under either policy.
 - **CORE-151.** A detached migration invocation presents distinct old and
   target records with the same logical record and concept identities. Its
   old record is immutable. Synchronous runner and report callbacks can read
