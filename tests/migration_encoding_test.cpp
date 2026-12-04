@@ -46,8 +46,18 @@ TEST(MigrationEncoding, MatchesTheCrossProviderEvidenceGoldens) {
     const auto property = identity('5');
     const auto initial = c::ChangeNumber::before_first();
     const auto first = initial.next();
-    const c::Version root_version({{root, first}});
-    const c::Version overlay_version({{overlay, initial}, {root, first}});
+    const auto root_version = c::Version::compose({root, first});
+    const auto overlay_version = c::Version::compose({overlay, initial}, {{c::HandleMode::overlay, root_version}});
+
+    const auto topology_wire = encoding::topology({{overlay, false, overlay_version},
+                                                   {root, false, root_version}});
+    EXPECT_EQ(topology_wire,
+              "[\"gyldan.migration.topology.v2\",[{" + std::string("\"closed\":false,\"handle\":")
+              + encoding::quoted(root.text()) + ",\"version\":" + encoding::quoted(root_version.to_text())
+              + "},{\"closed\":false,\"handle\":" + encoding::quoted(overlay.text()) + ",\"version\":"
+              + encoding::quoted(overlay_version.to_text()) + "}]]");
+    EXPECT_THROW(encoding::topology({{root, false, overlay_version}}), c::ValueError);
+    EXPECT_THROW(encoding::topology({{root, false, root_version}, {root, true, root_version}}), c::ValueError);
 
     const auto slot_digest = encoding::digest(encoding::read("slot", "[null,null,null]"));
     EXPECT_EQ(encoding::hex(slot_digest),
@@ -80,7 +90,7 @@ TEST(MigrationEncoding, MatchesTheCrossProviderEvidenceGoldens) {
     const auto read_set =
         encoding::digest(encoding::read_set({overlay_read, root_read, overlay_read}));
     EXPECT_EQ(encoding::hex(read_set),
-              "eef41ede059baab892514cd4c087fe7861d18270c2b7536c00d88e93ca609309");
+              "65188fb23c128e4b35b2d19166fb98d0db9bc0ffc22673213ea96415b9a17151");
 
     c::MigrationDigest source_graph;
     source_graph.fill(0xee);
@@ -93,9 +103,9 @@ TEST(MigrationEncoding, MatchesTheCrossProviderEvidenceGoldens) {
         encoding::scan(overlay, overlay_version, source_graph, target_graph,
                        encoding::digest(encoding::read_set({overlay_read})), counts(0, 1), 0));
     EXPECT_EQ(encoding::hex(root_scan),
-              "b8a4856c0083226f13d2b0dda95576b8de92562a2f8898493fb65899e2570982");
+              "8fc2ad3f28335b8d47a80d7898a272a80e238fbaf8bc3d13206eb0d94e839ea4");
     EXPECT_EQ(encoding::hex(overlay_scan),
-              "10887748a31feb09fdf787110c77d698c9c7a283db08cfb774a0824774cb7df9");
+              "3ec4c1d0fd0f3c60fb2d8a8a2c7e5417e0b23fe57da147ee670c267cd9607199");
 
     c::MigrationDigest proposal;
     proposal.fill(0xaa);
@@ -105,7 +115,7 @@ TEST(MigrationEncoding, MatchesTheCrossProviderEvidenceGoldens) {
         proposal, topology, std::nullopt, read_set, {{overlay, overlay_scan}, {root, root_scan}},
         counts(1, 1), 0, true, true));
     EXPECT_EQ(encoding::hex(assessment),
-              "a681fe4e7e397f0d0473ba252a7a431dc5ae3904edb68a7067f288b4a4faca87");
+              "1d9bfb18ae302d33e84e4ebf3948534620c74cd2ebf941a2d9f190a6caf3b2cd");
 }
 
 TEST(MigrationCallbacks, NestedScopeRestoresMutationPermissionAfterExit) {

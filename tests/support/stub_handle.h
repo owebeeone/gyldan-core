@@ -67,6 +67,11 @@ class StubHandle : public gyldan::core::HandleProvider<> {
     }
     handle_type ancestor(const Uuid &) const override { throw std::logic_error("unused test seam"); }
 
+    handle_type ancestor(const std::vector<Uuid> &) const override { throw std::logic_error("unused test seam"); }
+    handle_type create_handle(const std::vector<std::pair<handle_type, HandleMode>> &, gyldan::base::TreeLayout) override { throw std::logic_error("unused test seam"); }
+    ChangeNumber merge_to_parent(const std::vector<PropertyRef> &, const handle_type &) override { throw std::logic_error("unused test seam"); }
+    ChangeNumber merge_all_to_parent(const handle_type &) override { throw std::logic_error("unused test seam"); }
+
     handle_type create_handle(HandleMode, gyldan::base::TreeLayout) override {
         throw std::logic_error("unused test seam");
     }
@@ -210,7 +215,23 @@ class StubHandle : public gyldan::core::HandleProvider<> {
         throw std::logic_error("unused test seam");
     }
 
+    HistoryCursor instance_history(const Uuid &, const Uuid &) const override {
+        throw std::logic_error("unused test seam");
+    }
+
+    HistoryCursor instance_history(const Uuid &, const std::vector<Uuid> &) const override {
+        throw std::logic_error("unused test seam");
+    }
+
     HistoryCursor instance_history(const Uuid &) const override {
+        throw std::logic_error("unused test seam");
+    }
+
+    HistoryCursor property_history(const PropertyRef &, const Uuid &) const override {
+        throw std::logic_error("unused test seam");
+    }
+
+    HistoryCursor property_history(const PropertyRef &, const std::vector<Uuid> &) const override {
         throw std::logic_error("unused test seam");
     }
 

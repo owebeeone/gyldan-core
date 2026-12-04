@@ -23,6 +23,22 @@ add_test(NAME Builtins.PortableManifest COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/check_manifest.py $<TARGET_FILE:core_manifest_dump>
     ${PROJECT_SOURCE_DIR}/fixtures/builtins.v1.json)
 
+# Convert JSON goldens to a simple stream for the dependency-free Core tests.
+set(capture_fixture "${PROJECT_SOURCE_DIR}/fixtures/capture-graph.v1.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${capture_fixture}")
+file(READ "${capture_fixture}" capture_vectors)
+set(capture_rows "")
+foreach(group valid invalid)
+    string(JSON count LENGTH "${capture_vectors}" ${group})
+    math(EXPR last "${count} - 1")
+    foreach(index RANGE 0 ${last})
+        string(JSON name GET "${capture_vectors}" ${group} ${index} name)
+        string(JSON bytes GET "${capture_vectors}" ${group} ${index} hex)
+        string(APPEND capture_rows "${group} ${name} ${bytes}\n")
+    endforeach()
+endforeach()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/capture-vectors.tsv" "${capture_rows}")
+
 configure_file(numeric_fixture.h.in numeric_fixture.h @ONLY)
 target_include_directories(core_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 add_test(NAME CoreQuery.NumericOracle COMMAND ${Python3_EXECUTABLE}

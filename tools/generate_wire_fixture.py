@@ -7,8 +7,12 @@ from taut.wire import cbor
 from taut.wire.codec import encode
 ROOT = Path(__file__).resolve().parents[1]
 
-def encode_version_2_record(schema, value):
+def encode_record(schema, value):
     wire = encode(schema, "Record", value)
+    if value["kind"] == "merge":
+        decoded = cbor.loads(wire)
+        decoded[10].pop(5, None)
+        return cbor.dumps(decoded)
     fields = {"set": (7, 4), "set_store": (9, 3)}.get(value["kind"])
     if fields is None:
         return wire
@@ -24,6 +28,7 @@ def corpus():
     uid = bytes(range(16))
     child = bytes(range(1,17))
     layer = dict(handle=uid, change=2**64-1)
+    graph = dict(nodes=[dict(**layer, links=[])])
     no_key = dict(kind='none')
     values = [dict(kind='text',text=b'hello\0\xff'), dict(kind='integer',integer=-2**63),
               dict(kind='real',real=bytes.fromhex('7ff8000000001234')),
@@ -31,14 +36,14 @@ def corpus():
               dict(kind='boolean',boolean=True),dict(kind='null_value'),dict(kind='reference'),
               dict(kind='reference',target=uid)]
     cases = [('root',dict(kind='root',root=dict(handle=uid,parents=[],name=b'main'))),
-             ('child',dict(kind='child',child=dict(handle=child,parents=[uid],mode=1,version=[layer]))),
+             ('child',dict(kind='child',child=dict(handle=child,links=[dict(parent=uid,mode=1,capture=graph)]))),
              ('close',dict(kind='close',close=dict(handle=uid))),
-             ('begin',dict(kind='begin',begin=dict(handle=uid,version=[layer]))),
+             ('begin',dict(kind='begin',begin=dict(handle=uid,version=graph))),
              ('create',dict(kind='create',create=dict(instance=child,concept_id=uid))),
              ('remove',dict(kind='remove',remove=dict(instance=child,property=b'p',key=no_key))),
              ('set_store',dict(kind='set_store',set_store=dict(property=b's',key=no_key,value=values[0]))),
              ('merge',dict(kind='merge',merge=dict(source=child,destination=uid,
-                   source_version=[dict(handle=child,change=1),layer],destination_version=[layer])))]
+                   source_version=dict(nodes=[*graph["nodes"],dict(handle=child,change=1,links=[dict(mode=1,target=0)])]),destination_version=graph)))]
     for i, value in enumerate(values):
         cases.append((f'set_{i}',dict(kind='set',set=dict(instance=child,property=b'p',key=no_key,value=value))))
     keys = [dict(kind='boolean',boolean=False),dict(kind='integer',integer=dict(negative=False,magnitude=b'')),
@@ -50,7 +55,7 @@ def corpus():
         authored = dict(placement=dict(rank=i+7, origin=child), repeat_recipe=recipe) if i == 4 else {}
         cases.append((f'key_{i}',dict(kind='set',set=dict(instance=child,property=b'p',key=key,value=values[0],
                                                         incarnation=incarnation, **authored))))
-    lines = [f'{name}\tRecord\t{encode_version_2_record(schema, value).hex()}' for name,value in cases]
+    lines = [f'{name}\tRecord\t{encode_record(schema, value).hex()}' for name,value in cases]
     for name, value in [('numbered',dict(change=2**64-1,after_change=2**64-2,
          decisions=[dict(operation=1,effective=True),dict(operation=2,effective=False)],
          creations=[child],map_activations=[])),
@@ -60,7 +65,7 @@ def corpus():
     owner = dict(handle=uid, change=2)
     before = dict(handle=uid, change=1)
     activation = dict(
-        owner=owner, scope=uid, before=[before], instance=child, concept_id=uid, definition=child,
+        owner=owner, scope=uid, before=dict(nodes=[dict(**before,links=[])]), instance=child, concept_id=uid, definition=child,
         property=b'p', binding_sources=[
             dict(instance=uid, property=b'properties', key=dict(kind='text', text=b'p'), supplied_by=before),
             dict(instance=child, property=b'shape', key=no_key, supplied_by=owner),
@@ -97,7 +102,7 @@ if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check',action='store_true')
     args=parser.parse_args()
-    path=ROOT/'fixtures/records.v2.tsv'
+    path=ROOT/'fixtures/records.v4.tsv'
     data=corpus()
     if args.check:
         assert path.read_text(encoding='utf-8')==data,'wire corpus stale'

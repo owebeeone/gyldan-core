@@ -415,10 +415,12 @@ TEST(Numbers, DistinctOrdinalExhaustionIsChecked) {
 
 TEST(Identities, VersionsPreserveOrderedLayerCoordinates) {
     const auto parent = b::concept_id, child = b::property_id;
-    const c::Version a({{child, c::ChangeNumberCodec::from_external(3)},
-                        {parent, c::ChangeNumberCodec::from_external(7)}});
-    const c::Version same(a.layers());
-    const c::Version reversed({a.layers().back(), a.layers().front()});
+    const auto parent_view = c::Version::compose({parent, c::ChangeNumberCodec::from_external(7)});
+    const auto a = c::Version::compose({child, c::ChangeNumberCodec::from_external(3)},
+                                       {{c::HandleMode::overlay, parent_view}});
+    const auto same = c::Version::from_text(a.to_text());
+    const auto reversed = c::Version::compose(a.layers().back(),
+        {{c::HandleMode::overlay, c::Version::compose(a.layers().front())}});
     EXPECT_EQ(a, same);
     EXPECT_NE(a, reversed);
     EXPECT_EQ(a.layers().front().handle, child);
@@ -426,11 +428,11 @@ TEST(Identities, VersionsPreserveOrderedLayerCoordinates) {
 }
 
 TEST(Identities, EmptyOrRepeatedLayersRefuseByName) {
-    EXPECT_EQ(reason_of(&c::ValueError::reason, [] { static_cast<void>(c::Version({})); }),
+    EXPECT_EQ(reason_of(&c::ValueError::reason, [] { static_cast<void>(c::Version(taut::CaptureGraph{})); }),
               c::ValueFault::invalid_version);
     const auto layer = c::LayerChange{b::concept_id, c::ChangeNumber::first()};
     EXPECT_EQ(
-        reason_of(&c::ValueError::reason, [&] { static_cast<void>(c::Version({layer, layer})); }),
+        reason_of(&c::ValueError::reason, [&] { static_cast<void>(c::Version::compose(layer, {{c::HandleMode::cow, c::Version::compose(layer)}, {c::HandleMode::overlay, c::Version::compose(layer)}})); }),
         c::ValueFault::invalid_version);
 }
 
@@ -447,7 +449,7 @@ TEST(Errors, CategoriesAndCommitIdentitiesRemainCatchable) {
     EXPECT_EQ(error.reason(), c::StateFault::outcome_unknown);
     EXPECT_EQ(error.handle(), b::concept_id);
     EXPECT_EQ(error.transaction(), b::property_id);
-    EXPECT_EQ(c::WriterBusy().reason(), c::StateFault::writer_busy);
+    EXPECT_EQ(c::WriterBusy(b::concept_id).reason(), c::StateFault::writer_busy);
     EXPECT_EQ(c::KeyError(c::KeyFault::missing_value).reason(), c::KeyFault::missing_value);
     EXPECT_EQ(reason_of(&c::ValueError::reason, [] { c::require_property_name(""); }),
               c::ValueFault::empty_property_name);

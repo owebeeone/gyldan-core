@@ -20,6 +20,13 @@ follows the handle's effective recorded visibility, rather than sorting raw
 numbers from different handles. Later commits and pending mutations do not
 change cursor membership or its readable snapshots.
 
+A mixed capture can admit several revisions of one source. Visit each relevant
+source change once and apply its effects only to occurrences inside their bounds.
+An entry records a visible transition of the selected property or item. Its
+snapshot belongs to the receiver and retains other properties visible at that
+point. An ancestor path selects the exact captured subview for local history.
+An ambiguous ID reports candidate paths and local changes.
+
 For the agreed example, an overlay's newest-first history is:
 
 `B:20 title → A:11 author → B:15 title → A:5 creation`.

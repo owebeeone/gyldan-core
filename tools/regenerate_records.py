@@ -50,6 +50,20 @@ if __name__ == '__main__':
                     assert row.count(before) == 1, 'activation recipe patch context changed'
                     row = row.replace(before, after)
                 text = text[:start] + row + text[end:]
+                # A current merge omits its converter-only marker.
+                start = text.index('struct Merge {')
+                end = text.index('\nstruct Record {', start)
+                row = text[start:end]
+                for before, after in {
+                    '__b.map(5);': '__b.map(legacy_no_source_evidence.has_value() ? 5 : 4);',
+                    '__b.uint(5);\n    if (legacy_no_source_evidence.has_value()) { __b.boolean((*legacy_no_source_evidence)); } else { __b.null_(); }':
+                        'if (legacy_no_source_evidence.has_value()) { __b.uint(5); __b.boolean(*legacy_no_source_evidence); }',
+                    '__field_5.value == nullptr || __field_5.value->is_null()':
+                        '__field_5.value == nullptr',
+                }.items():
+                    assert row.count(before) == 1, 'merge marker patch context changed'
+                    row = row.replace(before, after)
+                text = text[:start] + row + text[end:]
                 # Keep the canonical seven-field encoding for existing kinds.
                 start = text.index('struct ModelValue {')
                 end = text.index('\nstruct ModelKey {', start)

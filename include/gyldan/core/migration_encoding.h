@@ -222,14 +222,7 @@ inline std::string value(const Value &item) {
 }
 
 inline std::string version(const Version &selected) {
-    std::vector<std::string> layers;
-    layers.reserve(selected.layers().size());
-    for (const auto &layer : selected.layers()) {
-        layers.push_back(detail::array({migration_encoding::quoted(layer.handle.text()),
-                                        migration_encoding::quoted(std::to_string(
-                                            ChangeNumberCodec::to_external(layer.change)))}));
-    }
-    return detail::array(layers);
+    return migration_encoding::quoted(selected.to_text());
 }
 
 inline std::string definition(const PropertyDefinition &property) {
@@ -334,8 +327,6 @@ inline std::string proposal(const MigrationProposal &selected) {
 
 struct TopologyEntry {
     Uuid handle;
-    std::optional<Uuid> parent;
-    std::string mode;
     bool closed;
     Version version;
 };
@@ -348,14 +339,16 @@ inline std::string topology(std::vector<TopologyEntry> entries) {
     std::vector<std::string> rows;
     rows.reserve(entries.size());
     for (const auto &entry : entries) {
+        if (entry.handle != entry.version.layers().front().handle) {
+            throw ValueError(ValueFault::invalid_migration);
+        }
         rows.push_back(detail::object(
             {{"closed", detail::flag(entry.closed)},
              {"handle", migration_encoding::quoted(entry.handle.text())},
-             {"mode", migration_encoding::quoted(entry.mode)},
-             {"parent", entry.parent ? migration_encoding::quoted(entry.parent->text()) : "null"},
              {"version", version(entry.version)}}));
     }
-    return detail::array(rows);
+    return detail::array({migration_encoding::quoted("gyldan.migration.topology.v2"),
+                          detail::array(rows)});
 }
 
 inline std::string read(std::string_view kind, std::string_view canonical_payload) {
@@ -385,7 +378,7 @@ inline std::string read_set(const std::vector<MigrationReadEvidence> &evidence) 
     std::ranges::sort(rows);
     rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
     return detail::array(
-        {migration_encoding::quoted("gyldan.migration.read_set.v1"), detail::array(rows)});
+        {migration_encoding::quoted("gyldan.migration.read_set.v2"), detail::array(rows)});
 }
 
 namespace detail {
@@ -412,7 +405,7 @@ inline std::string counts(const MigrationCounts &counts) {
 inline std::string scan(Uuid handle, const Version &selected, const MigrationDigest &source_graph,
                         const MigrationDigest &target_graph, const MigrationDigest &read_set,
                         const MigrationCounts &counts, std::uint64_t blocking) {
-    return detail::array({migration_encoding::quoted("gyldan.migration.scan.v1"),
+    return detail::array({migration_encoding::quoted("gyldan.migration.scan.v2"),
                           migration_encoding::quoted(handle.text()), version(selected),
                           migration_encoding::quoted(hex(source_graph)),
                           migration_encoding::quoted(hex(target_graph)),

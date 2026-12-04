@@ -23,7 +23,7 @@ c::Uuid id() {
 }
 
 c::Version version() {
-    return c::Version({{id(), c::ChangeNumber::first()}});
+    return c::Version::compose({id(), c::ChangeNumber::first()});
 }
 
 c::RecordBytes hex(const std::string &text) {
@@ -32,6 +32,53 @@ c::RecordBytes hex(const std::string &text) {
         result.push_back(static_cast<std::uint8_t>(std::stoul(text.substr(i, 2), nullptr, 16)));
     }
     return result;
+}
+
+TEST(Identities, PortableCaptureGraphCorpus) {
+    std::ifstream input(capture_fixture_path);
+    ASSERT_TRUE(input.good());
+    std::string group, name, raw;
+    while (input >> group >> name >> raw) {
+        SCOPED_TRACE(name);
+        const auto bytes = hex(raw);
+        if (group == "invalid") {
+            EXPECT_THROW((void)c::Version::from_bytes(bytes), c::ValueError);
+        } else {
+            const auto version = c::Version::from_bytes(bytes);
+            EXPECT_EQ(version.bytes(), bytes);
+            EXPECT_EQ(c::Version::from_text(version.to_text()), version);
+            std::vector<std::pair<c::HandleMode, c::Version>> parents;
+            for (auto link : version.graph().nodes.back().links) {
+                parents.emplace_back(static_cast<c::HandleMode>(link.mode),
+                                     version.subview(static_cast<std::size_t>(link.target)));
+            }
+            EXPECT_EQ(c::Version::compose(version.layers().front(), parents), version);
+        }
+    }
+}
+
+TEST(Identities, BuilderKeepsSubtreesDistinctWhenLocalCoordinatesMatch) {
+    const auto root = id(), parent = c::builtins::property_id;
+    const auto child = c::Uuid::parse("00000000-0000-4000-8000-000000000004");
+    const auto first = c::ChangeNumber::first();
+    c::VersionBuilder builder;
+    auto r2 = builder.node({root, first.next()});
+    auto r1 = builder.node({root, first});
+    auto p = builder.node({parent, first}, {{c::HandleMode::cow, r1}});
+    EXPECT_EQ(p, builder.node({parent, first}, {{c::HandleMode::cow, r1}}));
+    auto d = builder.node({child, first}, {{c::HandleMode::cow, p}, {c::HandleMode::overlay, r2}});
+    const auto captured = builder.finish(d);
+    EXPECT_EQ(captured.graph().nodes.size(), 4U);
+    EXPECT_EQ(captured.ancestor(std::vector<c::Uuid>{parent, root}), builder.finish(r1));
+    EXPECT_EQ(captured.ancestor(std::vector<c::Uuid>{root}), builder.finish(r2));
+    try {
+        (void)captured.ancestor(root);
+        FAIL() << "Two root revisions need a path";
+    } catch (const c::AmbiguousBranch &fault) {
+        ASSERT_EQ(fault.candidates().size(), 2U);
+        EXPECT_EQ(fault.candidates()[0].layer.change, first);
+        EXPECT_EQ(fault.candidates()[1].layer.change, first.next());
+    }
 }
 
 TEST(Records, GeneratedCppMatchesIndependentPythonCorpus) {
@@ -138,8 +185,8 @@ TEST(Graph, ChangesBetweenStopsAtMaximumChangeNumber) {
     };
     constexpr auto max = std::numeric_limits<std::uint64_t>::max();
     const c::LayerChange last{id(), c::ChangeNumberCodec::from_external(max)};
-    const c::Version before({{id(), c::ChangeNumberCodec::from_external(max - 1)}});
-    const c::Version after({last});
+    const auto before = c::Version::compose({id(), c::ChangeNumberCodec::from_external(max - 1)});
+    const auto after = c::Version::compose(last);
     const c::Handle handle(std::make_shared<FinalChangeProvider>(last));
 
     const auto changes = c::graph::changes_between(handle, before, after);
@@ -254,11 +301,11 @@ TEST(Records, TrustedCommitFactoryExceedsDefaultElementBudget) {
 
 TEST(Records, EveryRecordFactoryAndLifecyclePosition) {
     const auto child = c::builtins::property_id;
-    const c::Version child_version(
-        {{child, c::ChangeNumber::first()}, {id(), c::ChangeNumber::first()}});
+    const auto child_version = c::Version::compose({child, c::ChangeNumber::first()},
+        {{c::HandleMode::cow, version()}});
     const std::array records{
         c::Records::root(id(), "main"),
-        c::Records::child(child, id(), c::HandleMode::cow, version()),
+        c::Records::child(child, {{id(), c::HandleMode::cow, version()}}),
         c::Records::close(id()),
         c::Records::begin(id(), version()),
         c::Records::create(child, id()),
@@ -351,9 +398,9 @@ TEST(Records, MalformedBytesHaveNamedDamageAndStrictCanonicalForm) {
     invalid.close = taut::Close{};
     EXPECT_THROW((void)c::Record::from_wire(invalid), gyldan::base::Damaged);
     const auto child_document =
-        c::Records::child(c::builtins::property_id, id(), c::HandleMode::overlay, version());
+        c::Records::child(c::builtins::property_id, {{id(), c::HandleMode::overlay, version()}});
     auto child = child_document.wire();
-    child.child->parents.push_back(child.child->parents.front());
+    child.child->links.push_back(child.child->links.front());
     EXPECT_THROW((void)c::Record::from_wire(child), gyldan::base::Damaged);
 }
 

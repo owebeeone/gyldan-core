@@ -28,7 +28,7 @@ class RecordedUnit {
             }
             const auto &base = first.kind == RecordKind::Begin ? first.begin->version
                                                                : first.merge->destination_version;
-            if (record_detail::counter(base.front().change) !=
+            if (record_detail::counter(base.nodes.back().change) !=
                 record_detail::counter(commit_.wire().after_change)) {
                 damage(base::Damage::invalid_value);
             }

@@ -237,20 +237,12 @@ inline std::uint64_t counter(const taut::BigIntValue &value) {
     return result;
 }
 
-inline Version version(const std::vector<taut::Layer> &layers) {
-    if (layers.empty()) {
+inline Version version(const taut::CaptureGraph &graph) {
+    try {
+        return Version(graph);
+    } catch (const ValueError &) {
         damage(base::Damage::invalid_value);
     }
-    std::vector<LayerChange> result;
-    std::set<Uuid> seen;
-    for (const auto &layer : layers) {
-        const auto id = uuid(layer.handle);
-        if (!seen.insert(id).second) {
-            damage(base::Damage::invalid_value);
-        }
-        result.push_back({id, ChangeNumberCodec::from_external(counter(layer.change))});
-    }
-    return Version(std::move(result));
 }
 
 inline double real(std::string_view bytes) {
@@ -423,16 +415,22 @@ inline std::optional<KeyedPlacement> keyed_placement(const taut::Set &wire) {
 }
 
 inline MapActivation activation(const taut::MapActivation &wire) {
-    auto result = MapActivation{
-        coordinate(wire.owner), uuid(wire.scope), version(wire.before), uuid(wire.instance),
-        {uuid(wire.concept_id), uuid(wire.definition), {}}, std::string(wire.property), {}};
+    auto result = MapActivation{coordinate(wire.owner),
+                                uuid(wire.scope),
+                                version(wire.before),
+                                uuid(wire.instance),
+                                {uuid(wire.concept_id), uuid(wire.definition), {}},
+                                std::string(wire.property),
+                                {}};
     property(result.property);
     if (result.before.layers().front().handle != result.scope || wire.binding_sources.empty()) {
         damage(base::Damage::invalid_value);
     }
     const auto &before = result.before.layers();
     const auto owner = std::ranges::find(before, result.owner.handle, &LayerChange::handle);
-    if (owner == before.end() || owner->change == ChangeNumberCodec::from_external(std::numeric_limits<std::uint64_t>::max()) ||
+    if (std::ranges::count(before, result.owner.handle, &LayerChange::handle) != 1 ||
+        owner->change ==
+            ChangeNumberCodec::from_external(std::numeric_limits<std::uint64_t>::max()) ||
         owner->change.next() != result.owner.change) {
         damage(base::Damage::invalid_value);
     }
@@ -441,10 +439,15 @@ inline MapActivation activation(const taut::MapActivation &wire) {
         property(source.property);
         PropertyRef slot{uuid(source.instance), std::string(source.property), key(source.key)};
         const auto supplied = coordinate(source.supplied_by);
-        const auto origin = std::ranges::find(before, supplied.handle, &LayerChange::handle);
-        const auto limit = supplied.handle == result.owner.handle
-                               ? result.owner.change
-                               : origin == before.end() ? ChangeNumber::before_first() : origin->change;
+        auto limit = ChangeNumber::before_first();
+        for (const auto &coordinate : before) {
+            if (coordinate.handle == supplied.handle) {
+                limit = std::max(limit, coordinate.change);
+            }
+        }
+        if (supplied.handle == result.owner.handle) {
+            limit = result.owner.change;
+        }
         if (supplied.change == ChangeNumber::before_first() || supplied.change > limit ||
             !proof_slots.emplace(slot.instance, slot.property, slot.key).second) {
             damage(base::Damage::invalid_value);
@@ -522,16 +525,17 @@ inline void validate(const taut::Record &r) {
             damage(base::Damage::missing);
         }
         const auto id = uuid(r.child->handle);
-        if (r.child->parents.size() != 1 || r.child->mode < 0 || r.child->mode > 1) {
+        if (r.child->links.empty()) {
             damage(base::Damage::invalid_value);
         }
-        const auto parent = uuid(r.child->parents.front());
-        const auto ancestry = version(r.child->version);
-        if (parent != ancestry.layers().front().handle) {
-            damage(base::Damage::invalid_value);
-        }
-        for (const auto &layer : ancestry.layers()) {
-            if (layer.handle == id) {
+        std::set<Uuid> parents;
+        for (const auto &link : r.child->links) {
+            const auto parent = uuid(link.parent);
+            const auto ancestry = version(link.capture);
+            if (!parents.insert(parent).second || link.mode < 0 || link.mode > 1 ||
+                parent != ancestry.layers().front().handle ||
+                std::ranges::find(ancestry.layers(), id, &LayerChange::handle) !=
+                    ancestry.layers().end()) {
                 damage(base::Damage::invalid_value);
             }
         }

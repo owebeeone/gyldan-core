@@ -17,7 +17,7 @@ struct RecordFields {
         return record_detail::key(wire);
     }
 
-    static Version version(const std::vector<taut::Layer> &wire) {
+    static Version version(const taut::CaptureGraph &wire) {
         return record_detail::version(wire);
     }
 
@@ -65,12 +65,8 @@ class Arena {
         return count(NumericCodec::to_external(n));
     }
 
-    std::vector<taut::Layer> version(const Version &value) {
-        std::vector<taut::Layer> result;
-        for (const auto &layer : value.layers()) {
-            result.push_back({id(layer.handle), counter(layer.change)});
-        }
-        return result;
+    const taut::CaptureGraph &version(const Version &value) {
+        return value.graph();
     }
 
     taut::PlacementToken token(PlacementToken value) {
@@ -212,14 +208,15 @@ struct Records {
         return Record::from_wire(r);
     }
 
-    static Record child(Uuid child, Uuid parent, HandleMode mode, const Version &parent_view) {
+    static Record child(Uuid child, const std::vector<ParentLink> &links) {
         record_detail::Arena a;
         taut::Record r{};
         r.kind = RecordKind::Child;
-        r.child = taut::Child{a.id(child),
-                              {a.id(parent)},
-                              mode == HandleMode::overlay ? 0 : 1,
-                              a.version(parent_view)};
+        r.child = taut::Child{a.id(child), {}};
+        for (const auto &link : links) {
+            r.child->links.push_back(
+                {a.id(link.parent), static_cast<long long>(link.mode), a.version(link.capture)});
+        }
         return Record::from_wire(r);
     }
 
@@ -290,7 +287,7 @@ struct Records {
         taut::Record r{};
         r.kind = RecordKind::Merge;
         r.merge = taut::Merge{a.id(source), a.id(destination), a.version(source_view),
-                              a.version(destination_view)};
+                              a.version(destination_view), std::nullopt};
         return Record::from_wire(r);
     }
 };

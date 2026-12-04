@@ -1,3 +1,5 @@
 #pragma once
 inline constexpr const char* numeric_fixture_path = "@CMAKE_CURRENT_SOURCE_DIR@/data/numeric_relations.tsv";
-inline constexpr const char* wire_fixture_path = "@PROJECT_SOURCE_DIR@/fixtures/records.v2.tsv";
+inline constexpr const char* wire_fixture_path = "@PROJECT_SOURCE_DIR@/fixtures/records.v4.tsv";
+
+inline constexpr const char* capture_fixture_path = "@CMAKE_CURRENT_BINARY_DIR@/capture-vectors.tsv";
