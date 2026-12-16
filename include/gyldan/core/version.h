@@ -99,7 +99,12 @@ class Version {
         }
         state->graph = std::move(decoded.value);
         const auto &graph = state->graph;
-        std::set<base::Bytes> unique;
+        // Avoid GCC 14's stringop-overread diagnostic in vector's synthesized <=>.
+        const auto bytes_less = [](base::ByteView a, base::ByteView b) {
+            return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(),
+                                                [](auto x, auto y) { return x < y; });
+        };
+        std::set<base::Bytes, decltype(bytes_less)> unique(bytes_less);
         for (const auto &node : graph.nodes) {
             if (node.handle.size() != 16 || node.change.is_negative() ||
                 node.change.argument().size() > 8 || !unique.insert(encode(node)).second) {
