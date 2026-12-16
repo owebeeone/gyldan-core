@@ -245,6 +245,36 @@ TEST(Graph, ChangesBetweenTracksOccurrencesAndRefusesTopologyChanges) {
     EXPECT_TRUE(provider->queried.empty());
 }
 
+TEST(Graph, LocalChangesBatchEveryProjectedRecordInOneProviderCallPerSubview) {
+    class BatchProvider final : public core_fixture::StubHandle {
+      public:
+        mutable std::vector<std::set<Uuid>> batches;
+
+        Version version() const override {
+            return Version::compose({id(), ChangeNumber::first()});
+        }
+
+        std::map<Uuid, LayerChange> local_changes(const std::set<Uuid> &instances,
+                                                   const std::vector<Uuid> &path) const override {
+            EXPECT_TRUE(path.empty());
+            batches.push_back(instances);
+            return {{id(), {id(), ChangeNumber::first()}}};
+        }
+    };
+    const auto provider = std::make_shared<BatchProvider>();
+    const c::graph::Parameters parameters;
+    c::graph::detail::Evaluation<c::ModelTraits> evaluation(c::Handle(provider), nullptr, parameters);
+    const c::graph::Identities instances{id(), c::builtins::property_id};
+    std::map<c::Uuid, c::graph::Record> records;
+    for (const auto &instance : instances) {
+        records.emplace(instance, c::graph::Record{id(), c::graph::Detail::full, {}, {}, {}});
+    }
+    evaluation.fill_changes(instances, records);
+    EXPECT_EQ(provider->batches, std::vector<c::graph::Identities>{instances});
+    EXPECT_EQ(records.at(id()).changes.size(), 1U);
+    EXPECT_TRUE(records.at(c::builtins::property_id).changes.empty());
+}
+
 TEST(Graph, RecordChangesPreserveDistinctBranchCutoffsAndLocalWrites) {
     class Guard final : public c::ViewGuard {
         void check() const override {}
@@ -309,9 +339,12 @@ TEST(Graph, RecordChangesPreserveDistinctBranchCutoffsAndLocalWrites) {
     const auto provider = std::make_shared<BranchProvider>(view, id(), q, p);
     const c::graph::Parameters parameters;
     c::graph::detail::Evaluation<c::ModelTraits> evaluation(c::Handle(provider), nullptr, parameters);
-    EXPECT_TRUE(evaluation.changes(id(), c::graph::Detail::ref).empty());
+    std::map<c::Uuid, c::graph::Record> records;
+    records.emplace(id(), c::graph::Record{id(), c::graph::Detail::full, {}, {}, {}});
+    evaluation.fill_changes({}, records);
     EXPECT_TRUE(provider->queried.empty());
-    EXPECT_EQ(evaluation.changes(id(), c::graph::Detail::full),
+    evaluation.fill_changes({id()}, records);
+    EXPECT_EQ(records.at(id()).changes,
               (std::vector<c::LayerChange>{coordinate(id(), 3), coordinate(q, 1), coordinate(id(), 2)}));
     EXPECT_EQ(provider->queried,
               (std::vector<std::vector<c::Uuid>>{{}, {id()}, {q}, {q, id()}, {p}}));
@@ -322,7 +355,9 @@ TEST(Graph, RecordChangesPreserveDistinctBranchCutoffsAndLocalWrites) {
     provider->view = c::Version::compose(coordinate(child, 0),
         {{c::HandleMode::overlay, old_live_q}, {c::HandleMode::overlay,
             c::Version::compose(coordinate(p, 0), {{c::HandleMode::overlay, live_q}})}});
-    EXPECT_EQ(evaluation.changes(id(), c::graph::Detail::full),
+    records.at(id()).changes.clear();
+    evaluation.fill_changes({id()}, records);
+    EXPECT_EQ(records.at(id()).changes,
               (std::vector<c::LayerChange>{coordinate(q, 1), coordinate(id(), 2), coordinate(id(), 3)}));
 }
 

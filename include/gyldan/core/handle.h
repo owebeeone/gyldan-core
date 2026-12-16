@@ -2,7 +2,9 @@
 #pragma once
 #include <gyldan/base/tree_layout.h>
 #include <cstddef>
+#include <map>
 #include <memory>
+#include <set>
 #include <string_view>
 #include <utility>
 #include "gyldan/core/condition.h"
@@ -156,6 +158,26 @@ template <class Traits = ModelTraits> class HandleProvider {
 
   private:
     friend struct detail::ReadCapture;
+    // First local history coordinate at one captured path, for each
+    // requested identity present there. Providers may batch the lookup.
+    virtual std::map<Uuid, LayerChange>
+    local_changes(const std::set<Uuid> &instances, const std::vector<Uuid> &path) const {
+        std::map<Uuid, LayerChange> result;
+        for (const auto &instance : instances) {
+            try {
+                auto cursor = instance_history(instance, path);
+                if (const auto entry = cursor.current()) {
+                    result.emplace(instance, entry->source);
+                }
+            } catch (const KeyError &error) {
+                if (error.reason() != KeyFault::unknown_instance) {
+                    throw;
+                }
+            }
+        }
+        return result;
+    }
+
     virtual handle_type capture_for_read(SnapshotState state) const = 0;
     virtual handle_type capture_schema_for_read(const Uuid &) const {
         return capture_for_read(SnapshotState::committed);
@@ -541,6 +563,13 @@ struct ReadCapture {
     static BasicHandle<Traits> schema(const BasicHandle<Traits> &handle,
                                      const typename BasicHandle<Traits>::Uuid &concept_id) {
         return handle.provider().capture_schema_for_read(concept_id);
+    }
+
+    template <class Traits>
+    static std::map<Uuid, LayerChange> local_changes(const BasicHandle<Traits> &handle,
+                                                     const std::set<Uuid> &instances,
+                                                     const std::vector<Uuid> &path) {
+        return handle.provider().local_changes(instances, path);
     }
 
     template <class Traits>

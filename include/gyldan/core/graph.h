@@ -426,34 +426,25 @@ template <class Traits> class Evaluation {
         return values_.emplace(std::move(key), std::move(found)).first->second;
     }
 
-    // The last local change to `identity` at each distinct captured subview,
-    // in precedence order, with repeated actual coordinates delivered once.
-    // Any write to the record moves it, so the record is read as a whole.
-    // A `ref` delivery carries the identity only.
-    std::vector<LayerChange> changes(const Uuid &identity, Detail detail) {
-        std::vector<LayerChange> found;
-        if (detail == Detail::ref) {
-            return found;
+    // Fill newly projected records in subview precedence order. A diamond
+    // can reach the same actual coordinate through different subviews.
+    void fill_changes(const Identities &instances, std::map<Uuid, Record> &records) const {
+        if (instances.empty()) {
+            return;
         }
-        frames_.back().whole.insert(identity);
         const auto view = handle_.version();
         const auto &nodes = view.graph().nodes;
         std::vector<bool> visited(nodes.size());
         std::vector<std::pair<std::size_t, std::size_t>> stack;
         std::vector<Uuid> path;
-        std::set<std::pair<Uuid, ChangeNumber>> coordinates;
         const auto visit = [&](std::size_t index) {
             visited[index] = true;
             stack.emplace_back(index, 0);
-            try {
-                auto cursor = handle_.instance_history(identity, path);
-                if (const auto entry = cursor.current(); entry &&
-                    coordinates.emplace(entry->source.handle, entry->source.change).second) {
-                    found.push_back(entry->source);
-                }
-            } catch (const KeyError &error) {
-                if (error.reason() != KeyFault::unknown_instance) {
-                    throw;
+            for (const auto &[instance, source] :
+                 core::detail::ReadCapture::local_changes(handle_, instances, path)) {
+                auto &found = records.at(instance).changes;
+                if (std::ranges::find(found, source) == found.end()) {
+                    found.push_back(source);
                 }
             }
         };
@@ -474,7 +465,6 @@ template <class Traits> class Evaluation {
                 }
             }
         }
-        return found;
     }
 
     std::vector<std::pair<std::string, Value>> fields(const Uuid &identity, Detail detail,
@@ -484,6 +474,8 @@ template <class Traits> class Evaluation {
             return values;
         }
         auto &found = frames_.back();
+        // The edit precondition moves on any local write to the record.
+        found.whole.insert(identity);
         const auto concept_id = concept_of(identity);
         // Reading a concept's definitions reads the concept and definition
         // records as a whole: any change to them can change the projection.
@@ -823,6 +815,7 @@ Advance run(const BasicHandle<Traits> &handle, const Selection &selection,
                   {{handle.version(), {}, {}}, {}, {}, handle.view_identity()}};
     auto &tracked = moved.tracked;
     tracked.result.dependencies = evaluation.take_frame();
+    Identities projected;
     for (auto &[identity, entry] : reached) {
         const auto level = entry.detail;
         const Record *previous = nullptr;
@@ -847,13 +840,17 @@ Advance run(const BasicHandle<Traits> &handle, const Selection &selection,
         }
         Record record{evaluation.concept_of(identity), level,
                       evaluation.fields(identity, level, selection),
-                      evaluation.changes(identity, level), std::move(entry.rules)};
+                      {}, std::move(entry.rules)};
+        if (level != Detail::ref) {
+            projected.insert(identity);
+        }
         auto found = evaluation.take_frame();
         tracked.result.dependencies.merge(found);
         tracked.projections.emplace(identity, std::move(found));
         tracked.result.records.emplace(identity, std::move(record));
         ++moved.projections_evaluated;
     }
+    evaluation.fill_changes(projected, tracked.result.records);
     moved.nodes_evaluated = evaluation.nodes_evaluated();
     moved.nodes_reused = evaluation.nodes_reused();
     tracked.nodes = evaluation.take_nodes();
