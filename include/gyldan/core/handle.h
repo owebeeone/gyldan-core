@@ -70,6 +70,16 @@ template <class Traits = ModelTraits> class HandleProvider {
     virtual handle_type create_handle(const std::vector<std::pair<handle_type, HandleMode>> &links,
                                       base::TreeLayout layout) = 0;
     virtual handle_type create_handle(HandleMode mode, base::TreeLayout layout) = 0;
+
+    virtual handle_type child_by_id(const Uuid &id) const {
+        for (const auto &child : children()) {
+            if (child.uuid() == id) {
+                return child;
+            }
+        }
+        throw KeyError(KeyFault::unknown_instance);
+    }
+
     virtual std::vector<handle_type> children() const = 0;
     virtual void close() = 0;
     virtual InTransaction in_transaction() const = 0;
@@ -285,6 +295,10 @@ template <class Traits> class BasicHandle {
 
     handle_type create_handle(HandleMode mode, base::TreeLayout layout = {}) {
         return provider().create_handle(mode, layout);
+    }
+
+    handle_type child_by_id(const Uuid &id) const {
+        return provider().child_by_id(id);
     }
 
     std::vector<handle_type> children() const {

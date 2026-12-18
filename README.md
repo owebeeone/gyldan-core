@@ -13,6 +13,11 @@ codecs and reusable provider conformance tests. Its own code is header-only;
 Taut's generated runtime has one small compiled foundation owner linked by CMake.
 Concrete database behavior belongs to Engine/Memory/Shared.
 
+Use `handle.child_by_id(uuid)` for one direct child. A UUID outside the
+parent's registry raises `KeyFault::unknown_instance`. The default provider
+searches `children()`. Providers may override this operation to avoid
+opening unrelated siblings.
+
 See the [provider API](dev-docs/PROVIDER_API.md),
 [captured history API](dev-docs/HISTORY_API.md),
 [record encoding](dev-docs/RECORD_ENCODING.md),
