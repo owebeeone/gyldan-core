@@ -470,9 +470,10 @@ TEST(Errors, CategoriesAndCommitIdentitiesRemainCatchable) {
 
 TEST(Builtins, PropertyTypeNamesAreExactAndUnknownIsDeclarationOnly) {
     for (const auto name :
-         {"string", "number", "bigint", "boolean", "null", "concept_instance", "unknown"}) {
+         {"string", "number", "bigint", "boolean", "null", "concept_instance", "unknown", "bytes", "handle"}) {
         EXPECT_EQ(c::type_name(c::parse_type(name)), name);
     }
+    EXPECT_EQ(c::storage_type(c::PropertyType::handle), c::PropertyType::string);
     for (const auto name : {"", "integer", "NUMBER", "bool"}) {
         EXPECT_EQ(
             reason_of(&c::ValueError::reason, [&] { static_cast<void>(c::parse_type(name)); }),

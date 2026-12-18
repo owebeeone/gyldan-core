@@ -38,6 +38,8 @@ and reference. Float identity preserves every IEEE binary64 bit. A null
 reference and a reference to a nil UUID are distinct. `Value::bytes` owns
 the supplied `base::Bytes` and preserves every byte, including zero. An empty
 byte string is a present value. Text values also retain their original bytes.
+The `handle` property type stores a handle UUID as text. The schema identifies
+it as a database handle, so clients can resolve it in the owning database.
 Key integers normalize to int64 when representable; `as_index()` returns a typed
 `IntegerValue`, and `as_large_integer()` inspects wide values without copying.
 Use `NumericCodec`/`ChangeNumberCodec` at external integer boundaries; ordinary
