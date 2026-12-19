@@ -19,7 +19,7 @@ namespace gyldan::core {
 using RecordBytes = base::Bytes;
 struct RecordEncodingTag;
 using RecordEncodingVersion = Ordinal<RecordEncodingTag>;
-inline constexpr auto record_encoding_version = RecordEncodingVersion::first().next().next().next();
+inline constexpr auto record_encoding_version = RecordEncodingVersion::first().next().next().next().next();
 struct ElementLimitTag;
 struct DepthLimitTag;
 using ElementLimit = Ordinal<ElementLimitTag>;

@@ -461,7 +461,7 @@ TEST(Records, TrustedCommitFactoryExceedsDefaultElementBudget) {
 }
 
 TEST(Records, EveryRecordFactoryAndLifecyclePosition) {
-    EXPECT_EQ(c::NumericCodec::to_external(c::record_encoding_version), 4U);
+    EXPECT_EQ(c::NumericCodec::to_external(c::record_encoding_version), 5U);
     const auto child = c::builtins::property_id;
     const auto child_version = c::Version::compose({child, c::ChangeNumber::first()},
         {{c::HandleMode::cow, version()}});
