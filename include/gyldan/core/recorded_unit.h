@@ -7,51 +7,72 @@ class RecordedUnit {
   public:
     RecordedUnit(Uuid transaction, std::vector<Record> records, CommitBody commit)
         : transaction_(transaction), records_(std::move(records)), commit_(std::move(commit)) {
+        validate(commit_, [&](auto next) {
+            for (const auto &record : records_) {
+                next(record);
+            }
+        }, [](const Record &, std::size_t) {});
+    }
+
+    // The observer sees provisional records. No effect may escape before
+    // both the source and the final coverage check return successfully.
+    template <class Source, class Observer>
+    static void validate(const CommitBody &body, Source &&source, Observer &&observe) {
         using record_detail::damage;
-        if (records_.empty()) {
-            damage(base::Damage::missing);
-        }
-        const auto &first = records_.front().wire();
-        const bool lifecycle = first.kind == RecordKind::Root || first.kind == RecordKind::Child ||
-                               first.kind == RecordKind::Close;
-        if (!lifecycle && first.kind != RecordKind::Begin && first.kind != RecordKind::Merge) {
-            damage(base::Damage::invalid_value);
-        }
-        if (lifecycle) {
-            if (records_.size() != 1 || commit_.wire().change ||
-                !commit_.wire().decisions.empty() || !commit_.wire().creations.empty()) {
-                damage(base::Damage::invalid_value);
-            }
-        } else {
-            if (!commit_.wire().change || commit_.wire().decisions.size() != records_.size() - 1) {
-                damage(base::Damage::missing);
-            }
-            const auto &base = first.kind == RecordKind::Begin ? first.begin->version
-                                                               : first.merge->destination_version;
-            if (record_detail::counter(base.nodes.back().change) !=
-                record_detail::counter(commit_.wire().after_change)) {
-                damage(base::Damage::invalid_value);
-            }
-            std::set<Uuid> created;
-            for (std::size_t i = 1; i < records_.size(); ++i) {
-                const auto &record = records_[i].wire();
+        const auto &commit = body.wire();
+        std::set<Uuid> created;
+        std::size_t count = 0;
+        bool lifecycle = false;
+        source([&](const Record &document) {
+            const auto &record = document.wire();
+            if (count == 0) {
+                lifecycle = record.kind == RecordKind::Root || record.kind == RecordKind::Child ||
+                            record.kind == RecordKind::Close;
+                if (lifecycle) {
+                    if (commit.change || !commit.decisions.empty() || !commit.creations.empty()) {
+                        damage(base::Damage::invalid_value);
+                    }
+                } else {
+                    if (record.kind != RecordKind::Begin && record.kind != RecordKind::Merge) {
+                        damage(base::Damage::invalid_value);
+                    }
+                    if (!commit.change) {
+                        damage(base::Damage::missing);
+                    }
+                    const auto &version = record.kind == RecordKind::Begin
+                                              ? record.begin->version
+                                              : record.merge->destination_version;
+                    if (record_detail::counter(version.nodes.back().change) !=
+                        record_detail::counter(commit.after_change)) {
+                        damage(base::Damage::invalid_value);
+                    }
+                }
+            } else {
+                if (lifecycle) {
+                    damage(base::Damage::invalid_value);
+                }
+                if (count > commit.decisions.size()) {
+                    damage(base::Damage::missing);
+                }
                 if (record.kind != RecordKind::Create && record.kind != RecordKind::Set &&
                     record.kind != RecordKind::Remove && record.kind != RecordKind::SetStore) {
                     damage(base::Damage::invalid_value);
                 }
-                if (record.kind == RecordKind::Create) {
-                    const auto instance = record_detail::uuid(record.create->instance);
-                    if (!commit_.wire().decisions[i - 1].effective ||
-                        !created.insert(instance).second) {
-                        damage(base::Damage::invalid_value);
-                    }
+                if (record.kind == RecordKind::Create &&
+                    (!commit.decisions[count - 1].effective ||
+                     !created.insert(record_detail::uuid(record.create->instance)).second)) {
+                    damage(base::Damage::invalid_value);
                 }
             }
-            std::set<Uuid> ordered;
-            for (const auto &creation : commit_.wire().creations) {
-                ordered.insert(record_detail::uuid(creation));
-            }
-            if (created != ordered) {
+            observe(document, count++);
+        });
+        if (count == 0 || commit.decisions.size() != count - 1 ||
+            created.size() != commit.creations.size()) {
+            damage(base::Damage::missing);
+        }
+        // CommitBody already enforces creation uniqueness.
+        for (const auto &creation : commit.creations) {
+            if (!created.contains(record_detail::uuid(creation))) {
                 damage(base::Damage::missing);
             }
         }

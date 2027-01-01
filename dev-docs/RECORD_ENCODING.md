@@ -42,6 +42,11 @@ and complete nonduplicated creation identities. Replay ordering remains the
 explicit order in commit metadata. Counter continuity is checked without
 wrapping. Unit UUIDs are supplied separately, once per transaction.
 
+`RecordedUnit::validate(body, source, observer)` drives the same checks
+incrementally. The source invokes the supplied callback once per document
+in recorded order. The observer receives the document and zero-based index.
+All observations are provisional through final decision and creation checks.
+
 The schema's choice arms identify kinds; no additional model type tag is
 invented outside that choice. Text and property names use byte-string payloads
 to preserve arbitrary native bytes. Reals use exactly eight bytes containing
