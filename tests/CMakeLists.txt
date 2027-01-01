@@ -59,3 +59,4 @@ add_test(NAME Records.ConstantMetadataStorage COMMAND ${CMAKE_COMMAND}
     ${metadata_generator} "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
     "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}" "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
     "-DTAUT_INCLUDE=${PROJECT_SOURCE_DIR}/include/gyldan/core/generated/cpp")
+target_sources(core_tests PRIVATE transaction_stream_codec_test.cpp)
