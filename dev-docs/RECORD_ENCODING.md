@@ -103,11 +103,21 @@ budget. Replay of larger valid records must supply its justified admission
 budget explicitly; untrusted defaults are never widened globally.
 
 `DecodeLimits` independently bounds total input, byte-string length,
-total CBOR elements and nesting depth. An allocation-free structural pass
+general CBOR tree elements and nesting depth. An allocation-free structural pass
 checks lengths and limits before copying input or invoking Taut's tree decoder.
 Depth is capped at the external runtime's supported 32; maps are bounded by the
 schema's largest map (10 fields). No input-sized reserve happens from an
 unchecked wire length. Allocation failure remains a resource error.
+
+For encoding 5, the commit decision array costs one tree element. A
+dedicated parser consumes its fixed-shape rows directly, verifies every
+one-based operation number, canonical magnitude and Boolean, and enforces
+depth and byte limits. Only after validating the complete document can it
+allocate the typed decision vector. The generated decoder sees the rest
+of the commit with an empty array. The document pins the metadata backing
+and re-encodes the complete result for byte comparison. Creations and map
+activations still consume the ordinary tree budget. The document and
+typed vector still grow with transaction width.
 
 Generated field decoding is followed by Core semantic validation and a
 byte-for-byte re-encoding check. Nonminimal encodings, reordered/unknown map

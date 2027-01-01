@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include "gyldan/base/bytes.h"
 #include "gyldan/base/byte_quantity.h"
 #include "gyldan/core/condition.h"
@@ -70,12 +71,22 @@ inline void require_budget(DecodeBudget budget, std::uint64_t used, std::uint64_
     }
 }
 
+// Encoding 5 has a fixed, consecutive decision table at commit field 3.
+// Keep its byte range outside the general CBOR tree. The canonical document
+// and the generated wire type remain unchanged.
+struct DecisionSpan {
+    std::size_t first{};
+    std::size_t end{};
+    std::size_t count{};
+};
+
 // Allocation-free structural pass, before the external decoder allocates a tree.
 class Preflight {
   public:
     Preflight(base::ByteView bytes, const DecodeLimits &limits) : bytes_(bytes), limits_(limits) {}
 
-    DecodeUsage run() {
+    DecodeUsage run(DecisionSpan *table = nullptr) {
+        table_ = table;
         require_budget(DecodeBudget::record_bytes, bytes_.size(),
                        base::NumberAccess::raw(limits_.record_bytes));
         item(0);
@@ -83,6 +94,17 @@ class Preflight {
             damage(base::Damage::trailing_bytes);
         }
         return usage_;
+    }
+
+    // Only called after the entire input has passed preflight. No reserve
+    // based on an unverified declared count. Each row costs at least 7 bytes.
+    void materialize(const DecisionSpan &table, std::vector<taut::Decision> &rows) {
+        offset_ = table.first;
+        rows.reserve(table.count);
+        decisions(&rows);
+        if (offset_ != table.end || rows.size() != table.count) {
+            damage(base::Damage::inconsistent);
+        }
     }
 
   private:
@@ -110,6 +132,52 @@ class Preflight {
             damage(base::Damage::not_canonical);
         }
         return value;
+    }
+
+    std::size_t decisions(std::vector<taut::Decision> *rows) {
+        const auto initial = byte();
+        if ((initial >> 5U) != 4) {
+            damage(base::Damage::invalid_value);
+        }
+        const auto count = argument(static_cast<std::uint8_t>(initial & 31U));
+        if (count > (bytes_.size() - offset_) / 7) {
+            damage(base::Damage::cut_short);
+        }
+        nest(1); // array in the commit map
+        if (count) {
+            nest(2); // decision map
+            nest(3); // nonnegative bignum tag
+        }
+        for (std::uint64_t index = 0; index < count; ++index) {
+            if (byte() != 0xa2 || byte() != 1 || byte() != 0xc2) {
+                damage(base::Damage::invalid_value);
+            }
+            const auto head = byte();
+            if (head < 0x41 || head > 0x48) {
+                damage(base::Damage::invalid_value);
+            }
+            const auto width = static_cast<std::size_t>(head - 0x40);
+            require_budget(DecodeBudget::string_bytes, width,
+                           base::NumberAccess::raw(limits_.string_bytes));
+            usage_.string_bytes = std::max<std::uint64_t>(usage_.string_bytes, width);
+            const auto start = offset_;
+            std::uint64_t ordinal = 0;
+            for (std::size_t i = 0; i < width; ++i) {
+                ordinal = (ordinal << 8U) | byte();
+            }
+            if (bytes_[start] == 0 || ordinal != index + 1 || byte() != 2) {
+                damage(base::Damage::invalid_value);
+            }
+            const auto effect = byte();
+            if (effect != 0xf4 && effect != 0xf5) {
+                damage(base::Damage::invalid_value);
+            }
+            if (rows) {
+                rows->push_back({taut::BigIntValue::from_argument(false, bytes_.subspan(start, width)),
+                                 effect == 0xf5});
+            }
+        }
+        return static_cast<std::size_t>(count);
     }
 
     void item(std::uint64_t depth) {
@@ -162,9 +230,18 @@ class Preflight {
             throw DecodeBudgetExceeded(DecodeBudget::items, item_limit);
         }
         for (std::uint64_t i = 0; i < count; ++i) {
+            const auto key = offset_;
             item(depth + 1);
             if (major == 5) {
-                item(depth + 1);
+                if (table_ && depth == 0 && count == 5 && i == 2 && bytes_[key] == 3) {
+                    // Charge the array node. Its children never enter the tree.
+                    require_budget(DecodeBudget::items, ++usage_.elements, item_limit);
+                    table_->first = offset_;
+                    table_->count = decisions(nullptr);
+                    table_->end = offset_;
+                } else {
+                    item(depth + 1);
+                }
             }
         }
     }
@@ -180,6 +257,7 @@ class Preflight {
     const DecodeLimits &limits_;
     std::size_t offset_{};
     DecodeUsage usage_;
+    DecisionSpan *table_ = nullptr;
 };
 
 [[noreturn]] inline void fail(const taut::DecodeError &error) {
@@ -668,12 +746,28 @@ template <class Wire> RecordBytes bytes(const Wire &wire) {
 template <class Wire> class RecordDocument {
   public:
     static RecordDocument decode(base::ByteView bytes, const DecodeLimits &limits = {}) {
-        const auto usage = record_detail::Preflight(bytes, limits).run();
+        record_detail::DecisionSpan table;
+        constexpr bool commit = std::is_same_v<Wire, taut::CommitBody>;
+        const auto usage = record_detail::Preflight(bytes, limits).run(commit ? &table : nullptr);
         auto state = std::make_shared<State>();
         state->usage = usage;
         state->bytes.assign(bytes.begin(), bytes.end());
-        const auto text = std::string_view(reinterpret_cast<const char *>(state->bytes.data()),
-                                           state->bytes.size());
+        const auto &input = state->bytes;
+        base::ByteView encoded = input;
+        if constexpr (commit) {
+          if (table.count) {
+            // Generated string views borrow from this compact backing for
+            // the lifetime of the document, including creation UUIDs.
+            auto &metadata = state->metadata;
+            metadata.reserve(input.size() - (table.end - table.first) + 1);
+            metadata.insert(metadata.end(), input.data(), input.data() + table.first);
+            metadata.push_back(0x80);
+            metadata.insert(metadata.end(), input.data() + table.end, input.data() + input.size());
+            encoded = metadata;
+          }
+        }
+        const auto text = std::string_view(reinterpret_cast<const char *>(encoded.data()),
+                                           encoded.size());
         auto tree = taut::try_decode(text, static_cast<std::size_t>(std::min<std::uint64_t>(
                                                32, NumericCodec::to_external(limits.depth))));
         if (!tree) {
@@ -682,6 +776,11 @@ template <class Wire> class RecordDocument {
         auto result = Wire::try_from_cbor(tree.value);
         if (!result) {
             record_detail::fail(result.error);
+        }
+        if constexpr (commit) {
+            if (table.count) {
+                record_detail::Preflight(input, limits).materialize(table, result.value.decisions);
+            }
         }
         record_detail::validate(result.value);
         if (record_detail::bytes(result.value) != state->bytes) {
@@ -736,7 +835,12 @@ template <class Wire> class RecordDocument {
     const RecordBytes &encoded() const && = delete;
 
   private:
-    struct State {
+    struct CommitBacking {
+        RecordBytes metadata;
+    };
+    struct EmptyBacking {};
+    struct State : std::conditional_t<std::is_same_v<Wire, taut::CommitBody>,
+                                      CommitBacking, EmptyBacking> {
         RecordBytes bytes;
         Wire wire{};
         record_detail::DecodeUsage usage;

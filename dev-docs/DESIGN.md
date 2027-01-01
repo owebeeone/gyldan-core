@@ -592,7 +592,9 @@ fixed-width record format. Exact schema tags and generated fixtures remain
 implementation artifacts checked by golden vectors against CORE-69/75/76.
 
 `DecodeLimits` names the caller's maximum record bytes, string bytes, element
-count and nesting depth. Check all lengths, sums and offsets before allocation;
+count in the general CBOR tree and nesting depth. Commit decisions are
+decoded directly as specified in [record encoding](RECORD_ENCODING.md).
+Check all lengths, sums and offsets before allocation;
 no truncated buffer or hostile count can cause unchecked arithmetic or an
 unbounded allocation. Successful decoding returns fully owned values or a
 separately named borrowed view tied to its input lifetime—never a hidden span

@@ -430,7 +430,7 @@ TEST(Records, TrustedFactoriesExceedDefaultRecordAndStringBudgets) {
     EXPECT_THROW((void)c::Record::from_wire(small.wire(), tiny), gyldan::base::Damaged);
 }
 
-TEST(Records, TrustedCommitFactoryExceedsDefaultElementBudget) {
+TEST(Records, DecisionStreamExceedsFormerItemLimit) {
     std::vector<c::ReplayDecision> decisions;
     decisions.reserve(100001);
     auto operation = c::OperationNumber::first();
@@ -444,20 +444,67 @@ TEST(Records, TrustedCommitFactoryExceedsDefaultElementBudget) {
     EXPECT_FALSE(commit.wire().decisions.back().operation.is_negative());
     EXPECT_TRUE(std::ranges::equal(commit.wire().decisions.back().operation.argument(),
                                    std::array<std::uint8_t, 3>{0x01, 0x86, 0xa1}));
-    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
-                        [&] { (void)c::decode_commit(commit.encoded()); }),
-              c::DecodeBudget::items);
-    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::limit,
-                        [&] { (void)c::decode_commit(commit.encoded()); }),
-              c::default_decode_items);
-    c::DecodeLimits wider_elements;
-    wider_elements.elements = c::NumericCodec::from_external<c::ElementLimit>(1000000);
-    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
-                        [&] { commit.require_decode_limits(); }),
-              c::DecodeBudget::items);
-    EXPECT_NO_THROW(commit.require_decode_limits(wider_elements));
-    const auto decoded = c::decode_commit(commit.encoded(), wider_elements);
+    EXPECT_NO_THROW(commit.require_decode_limits());
+    const auto decoded = c::decode_commit(commit.encoded());
+    EXPECT_EQ(decoded.wire().decisions.size(), decisions.size());
     EXPECT_TRUE(decoded.encoded() == commit.encoded());
+    c::DecodeLimits tiny;
+    tiny.elements = c::NumericCodec::from_external<c::ElementLimit>(10);
+    EXPECT_EQ(reason_of(&c::DecodeBudgetExceeded::budget,
+                        [&] { commit.require_decode_limits(tiny); }),
+              c::DecodeBudget::items);
+    EXPECT_THROW((void)c::decode_commit(commit.encoded(), tiny), c::DecodeBudgetExceeded);
+    tiny.elements = c::NumericCodec::from_external<c::ElementLimit>(13);
+    EXPECT_NO_THROW(decoded.require_decode_limits(tiny));
+    tiny.depth = c::NumericCodec::from_external<c::DepthLimit>(2);
+    EXPECT_THROW((void)c::decode_commit(commit.encoded(), tiny), c::DecodeBudgetExceeded);
+    EXPECT_THROW(decoded.require_decode_limits(tiny), c::DecodeBudgetExceeded);
+}
+
+TEST(Records, DecisionStreamRejectsMalformedRowsAndPinsCreationBytes) {
+    const auto make = [] {
+        const auto first = c::OperationNumber::first();
+        const auto body = c::Commits::make(c::ChangeNumber::first(),
+            c::ChangeNumber::before_first(),
+            {{first, c::ReplayEffect::dropped}, {first.next(), c::ReplayEffect::effective}},
+            {id()});
+        return c::decode_commit(body.encoded());
+    };
+    const auto decoded = make();
+    ASSERT_EQ(decoded.wire().creations.size(), 1U);
+    EXPECT_EQ(c::RecordFields::uuid(decoded.wire().creations.front()), id());
+    const auto bytes = decoded.encoded();
+    const c::RecordBytes rows{0x82, 0xa2, 1, 0xc2, 0x41, 1, 2, 0xf4,
+                              0xa2, 1, 0xc2, 0x41, 2, 2, 0xf5};
+    const auto table = std::ranges::search(bytes, rows);
+    ASSERT_FALSE(table.empty());
+    const auto at = static_cast<std::size_t>(table.begin() - bytes.begin());
+    const auto damaged = [&](std::size_t offset, std::uint8_t replacement) {
+        auto copy = bytes;
+        copy.at(at + offset) = replacement;
+        EXPECT_THROW((void)c::decode_commit(copy), gyldan::base::Damaged);
+    };
+    damaged(0, 0x9b); // hostile count
+    damaged(1, 0xa1);
+    damaged(2, 2);
+    damaged(3, 0xc3);
+    damaged(4, 0x49);
+    damaged(5, 0);
+    damaged(6, 1);
+    damaged(7, 0xf6);
+    damaged(12, 1); // repeated ordinal
+    damaged(14, 0xf4); // no effect
+    auto truncated = bytes;
+    truncated.resize(at + rows.size() - 1);
+    EXPECT_THROW((void)c::decode_commit(truncated), gyldan::base::Damaged);
+    auto padded = bytes;
+    padded[at + 4] = 0x42;
+    padded.insert(padded.begin() + static_cast<std::ptrdiff_t>(at + 5), 0);
+    EXPECT_THROW((void)c::decode_commit(padded), gyldan::base::Damaged);
+    c::DecodeLimits limits;
+    limits.record_bytes = gyldan::base::ByteCount::bytes(bytes.size() - 1);
+    EXPECT_THROW((void)c::decode_commit(bytes, limits), c::DecodeBudgetExceeded);
+    EXPECT_THROW(decoded.require_decode_limits(limits), c::DecodeBudgetExceeded);
 }
 
 TEST(Records, EveryRecordFactoryAndLifecyclePosition) {
