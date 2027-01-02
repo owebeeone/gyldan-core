@@ -56,7 +56,36 @@ TEST(StreamCodec, PackedPages) {
         return count;
     };
     EXPECT_EQ(read(), 32772U);
+    MetadataDecoder pull(end);
+    std::size_t position{};
+    for (const auto &page : pages) {
+        pull.load(page);
+        EXPECT_THROW(pull.finish(), Damaged);
+        while (auto item = pull.next()) {
+            if (position < 32771) {
+                const auto &actual = std::get<ReplayDecision>(*item);
+                const auto &expected = std::get<ReplayDecision>(rows.rows.at(position));
+                EXPECT_EQ(actual.operation, expected.operation);
+                EXPECT_EQ(actual.effect, expected.effect);
+            } else {
+                EXPECT_EQ(std::get<Creation>(*item).instance, owner);
+            }
+            ++position;
+        }
+    }
+    EXPECT_EQ(position, 32772U);
+    pull.finish();
+    MetadataDecoder interrupted(end);
+    interrupted.load(pages[0]);
+    ASSERT_TRUE(interrupted.next());
+    EXPECT_THROW(interrupted.load(pages[1]), Damaged);
+    EXPECT_THROW(interrupted.next(), Damaged);
     pages[1].back() |= 8;
+    MetadataDecoder corrupt(end);
+    corrupt.load(pages[0]);
+    while (corrupt.next()) {
+    }
+    EXPECT_THROW(corrupt.load(pages[1]), Damaged);
     EXPECT_THROW(read(), Damaged);
     pages[1].back() = 5;
     pages[2].pop_back();
@@ -102,6 +131,13 @@ TEST(StreamCodec, LegacyGroupsAndPinnedCursors) {
         return count;
     };
     EXPECT_EQ(read(), 7U);
+    MetadataDecoder pull(end);
+    for (const auto &page : pages) {
+        pull.load(page);
+        EXPECT_TRUE(pull.next());
+        EXPECT_FALSE(pull.next());
+    }
+    pull.finish();
     pages[6] = pages[5];
     pages[6][16] = 2;
     EXPECT_THROW(read(), Damaged);
@@ -158,6 +194,19 @@ TEST(StreamCodec, CreationRangeCoverage) {
         return rank;
     };
     EXPECT_EQ(read(), 4097U);
+    MetadataDecoder pull(end);
+    std::uint64_t ordinal{};
+    for (const auto &page : pages) {
+        pull.load(page);
+        while (auto item = pull.next()) {
+            if (const auto *row = std::get_if<Creation>(&*item)) {
+                EXPECT_EQ(row->rank, ++ordinal);
+                EXPECT_EQ(row->instance, std::get<Creation>(rows.rows[4096 + ordinal]).instance);
+            }
+        }
+    }
+    pull.finish();
+    EXPECT_EQ(ordinal, 4097U);
     pages[2][8] = 0;
     EXPECT_THROW(read(), Damaged);
     --std::get<Creation>(rows.rows.back()).rank;

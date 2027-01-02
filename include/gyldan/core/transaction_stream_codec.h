@@ -1,6 +1,7 @@
 // Candidate logical metadata only. Physical chunk admission, opening/operation
 // matching and indexed uniqueness checks belong to Journal and replay.
 #pragma once
+#include <utility>
 #include <gyldan/core/transaction_stream.h>
 
 namespace gyldan::core::stream {
@@ -216,6 +217,11 @@ class MetadataDecoder {
     Totals seen_{};
     metadata_detail::Groups groups_;
     std::uint64_t effective_{};
+    base::Bytes packed_;
+    std::optional<Metadata> single_;
+    metadata_detail::Count left_{}, index_{};
+    std::size_t offset_{};
+    bool failed_{};
 
   public:
     explicit MetadataDecoder(base::ByteView terminal_bytes)
@@ -225,8 +231,13 @@ class MetadataDecoder {
         return c_;
     }
 
-    template <class Emit> void consume(base::ByteView bytes, Emit &&emit) {
+  private:
+    // Validate the whole page header before yielding any of its items. The
+    // payload is either a packed range or one decoded activation item.
+    base::ByteView begin_page(base::ByteView bytes) {
         using namespace metadata_detail;
+        check(!failed_ && !left_ && !single_);
+        index_ = 0;
         record_detail::require_budget(DecodeBudget::record_bytes, bytes.size(),
                                       base::NumberAccess::raw(DecodeLimits{}.record_bytes));
         Input in{bytes};
@@ -236,20 +247,14 @@ class MetadataDecoder {
             const auto n = std::min(decision_page, t.operations - seen_.operations);
             check(tag == decisions && in.number() == seen_.operations + 1 && in.number() == n &&
                   in.bytes.size() == (n + 7) / 8 && (n % 8 == 0 || !(in.bytes.back() >> (n % 8))));
-            for (Count i = 0; i < n; ++i) {
-                bool on = ((in.bytes[i / 8] >> (i % 8)) & 1) != 0;
-                effective_ += on;
-                emit(Metadata{
-                    ReplayDecision{NumericCodec::from_external<OperationNumber>(++seen_.operations),
-                                   on ? ReplayEffect::effective : ReplayEffect::dropped}});
-            }
+            left_ = n;
+            return in.bytes;
         } else if (seen_.creations < t.creations) {
             const auto n = std::min(creation_page, t.creations - seen_.creations);
             check(tag == creations && in.number() == seen_.creations + 1 && in.number() == n &&
                   in.bytes.size() == 16 * n);
-            for (Count i = 0; i < n; ++i) {
-                emit(Metadata{Creation{++seen_.creations, in.id()}});
-            }
+            left_ = n;
+            return in.bytes;
         } else if (groups_.complete()) {
             check(tag == activation && in.number() == seen_.activations + 1);
             auto ns = in.number(), ne = in.number();
@@ -258,29 +263,84 @@ class MetadataDecoder {
             auto a = header(wire, ns, ne);
             groups_.begin(a, c_, seen_);
             ++seen_.activations;
-            emit(Metadata{std::move(a)});
+            single_.emplace(std::move(a));
         } else if (groups_.sources < groups_.current->source_count) {
             check(tag == source && in.number() == seen_.activations &&
                   in.number() == groups_.sources + 1);
             auto s = binding(document<taut::BindingSource>(in.bytes));
             groups_.accept(s);
             ++seen_.sources;
-            emit(Metadata{std::move(s)});
+            single_.emplace(std::move(s));
         } else {
             check(tag == entry && in.number() == seen_.activations &&
                   in.number() == groups_.entries + 1);
             auto e = element(document<taut::ActivationEntry>(in.bytes));
             groups_.accept(e);
             ++seen_.entries;
-            emit(Metadata{std::move(e)});
+            single_.emplace(std::move(e));
         }
+        return {};
+    }
+
+    Metadata unpack(base::ByteView payload) {
+        const auto i = index_++;
+        --left_;
+        if (seen_.operations < c_.totals.operations) {
+            const bool on = ((payload[i / 8] >> (i % 8)) & 1) != 0;
+            effective_ += on;
+            return ReplayDecision{NumericCodec::from_external<OperationNumber>(++seen_.operations),
+                                  on ? ReplayEffect::effective : ReplayEffect::dropped};
+        }
+        return Creation{++seen_.creations, metadata_detail::Input{payload.subspan(i * 16)}.id()};
+    }
+
+  public:
+    template <class Emit> void consume(base::ByteView bytes, Emit &&emit) {
+        const auto payload = begin_page(bytes);
+        failed_ = true;
+        if (single_) {
+            emit(std::move(*single_));
+            single_.reset();
+        }
+        while (left_) {
+            emit(unpack(payload));
+        }
+        failed_ = false;
+    }
+
+    // Pull interface. Drain each page before loading another. Keep packed
+    // bytes owned until the final item, with no borrowed span across moves.
+    void load(base::Bytes bytes) {
+        try {
+            const auto payload = begin_page(bytes);
+            if (left_) {
+                offset_ = bytes.size() - payload.size();
+                packed_ = std::move(bytes);
+            }
+        } catch (...) {
+            failed_ = true;
+            throw;
+        }
+    }
+
+    std::optional<Metadata> next() {
+        metadata_detail::check(!failed_);
+        if (!left_) {
+            return std::exchange(single_, std::nullopt);
+        }
+        metadata_detail::check(packed_.size() > offset_);
+        auto result = unpack(base::ByteView(packed_).subspan(offset_));
+        if (!left_) {
+            base::Bytes{}.swap(packed_);
+        }
+        return result;
     }
 
     void finish() const {
         const auto &t = c_.totals;
-        metadata_detail::check(groups_.complete() && (!c_.change || effective_) &&
-                               effective_ >= t.creations && seen_.operations == t.operations &&
-                               seen_.creations == t.creations &&
+        metadata_detail::check(!failed_ && !left_ && !single_ && groups_.complete() &&
+                               (!c_.change || effective_) && effective_ >= t.creations &&
+                               seen_.operations == t.operations && seen_.creations == t.creations &&
                                seen_.activations == t.activations && seen_.sources == t.sources &&
                                seen_.entries == t.entries);
     }
